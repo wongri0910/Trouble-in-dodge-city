@@ -3,12 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>道奇城風雲 - 桌遊原型測試沙盒</title>
+    <title>道奇城風雲 - 桌遊原型沙盒 (P2P 連線版)</title>
     <!-- 引入 Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 PeerJS (P2P WebRTC 連線) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <!-- 引入 FontAwesome 圖示 -->
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <!-- 設定 Inter 字體與繁體中文備用字體 -->
+    <!-- 字體設定 -->
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
     <script>
         tailwind.config = {
@@ -16,14 +18,6 @@
                 extend: {
                     fontFamily: {
                         sans: ['Inter', '"Noto Sans TC"', 'sans-serif'],
-                    },
-                    colors: {
-                        table: {
-                            dark: '#0f172a',
-                            felt: '#14332a',
-                            feltLight: '#1c463a',
-                            border: '#2d4f43'
-                        }
                     }
                 }
             }
@@ -36,7 +30,7 @@
             overflow-x: hidden;
             -webkit-tap-highlight-color: transparent;
         }
-        /* 自訂捲軸樣式 */
+        /* 自訂捲軸 */
         ::-webkit-scrollbar {
             width: 6px;
             height: 6px;
@@ -51,7 +45,11 @@
         ::-webkit-scrollbar-thumb:hover {
             background: #475569;
         }
-        /* 卡牌立體感與懸停效果 */
+        /* 深綠毛呢桌面背景 */
+        .felt-bg {
+            background: radial-gradient(circle at center, #1c463a 0%, #102a22 70%, #091713 100%);
+        }
+        /* 卡牌立體互動效果 */
         .playing-card {
             transition: transform 0.15s ease, box-shadow 0.15s ease;
             user-select: none;
@@ -62,11 +60,11 @@
             z-index: 20;
         }
         .playing-card-hand.selected {
-            transform: translateY(-12px) scale(1.05);
-            box-shadow: 0 0 0 3px #fbbf24, 0 15px 25px -5px rgba(0, 0, 0, 0.6);
+            transform: translateY(-12px) scale(1.06);
+            box-shadow: 0 0 0 3px #fbbf24, 0 16px 26px -5px rgba(0, 0, 0, 0.65);
             z-index: 30;
         }
-        /* 蓋牌斜紋背景 */
+        /* 蓋牌斜紋背面 */
         .card-back {
             background-color: #1e293b;
             background-image: repeating-linear-gradient(
@@ -77,23 +75,19 @@
                 transparent 8px
             );
         }
-        /* 桌面毛呢質感 */
-        .felt-bg {
-            background: radial-gradient(circle at center, #1c463a 0%, #102a22 70%, #091713 100%);
-        }
     </style>
 </head>
 <body class="min-h-screen flex flex-col">
 
-    <!-- 全域通知 / Toast 容器 -->
+    <!-- Toast 通知容器 -->
     <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
     <!-- 自訂 Modal 對話框 (取代 alert/confirm) -->
-    <div id="custom-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
-        <div class="bg-slate-800 border border-slate-600 rounded-2xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+    <div id="custom-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+        <div class="bg-slate-800 border border-slate-600 rounded-2xl max-w-md w-full p-6 shadow-2xl">
             <h3 id="modal-title" class="text-xl font-bold text-white mb-2">提示</h3>
             <div id="modal-content" class="text-slate-300 text-sm mb-6 leading-relaxed"></div>
-            <div id="modal-actions" class="flex justify-end gap-3">
+            <div class="flex justify-end gap-3">
                 <button id="modal-cancel-btn" class="px-4 py-2 rounded-xl bg-slate-700 hover:bg-slate-600 text-slate-200 font-medium transition">取消</button>
                 <button id="modal-confirm-btn" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold transition">確定</button>
             </div>
@@ -103,52 +97,59 @@
     <!-- ==================== 大廳畫面 (Lobby View) ==================== -->
     <div id="lobby-view" class="flex-1 flex items-center justify-center p-4 felt-bg">
         <div class="w-full max-w-lg bg-slate-900/90 border border-slate-700/80 backdrop-blur-md rounded-3xl p-6 sm:p-8 shadow-2xl">
-            <div class="text-center mb-8">
-                <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 mb-4">
+            <div class="text-center mb-7">
+                <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 mb-3">
                     <i class="fa-solid fa-layer-group text-3xl"></i>
                 </div>
                 <h1 class="text-2xl sm:text-3xl font-black tracking-tight text-white">道奇城風雲</h1>
-                <p class="text-slate-400 text-sm mt-1">純數字卡牌・桌遊原型即時測試沙盒</p>
-                <div class="mt-3 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs text-slate-300">
-                    <span id="auth-status-dot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-                    <span id="auth-status-text">連線初始化中...</span>
+                <p class="text-slate-400 text-sm mt-1">純數字卡牌・桌遊原型測試沙盒 (P2P 免設定版)</p>
+                <div class="mt-3 inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">
+                    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                    <span>PeerJS 點對點連線・免金鑰直接玩</span>
                 </div>
             </div>
 
-            <div class="space-y-5">
+            <div class="space-y-4">
                 <!-- 暱稱輸入 -->
                 <div>
                     <label class="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5">你的暱稱</label>
-                    <input id="player-name-input" type="text" maxlength="12" placeholder="輸入設計小組暱稱 (例如：小明)"
-                        class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-transparent transition">
+                    <input id="player-name-input" type="text" maxlength="12" placeholder="輸入小組暱稱 (例如：小明)"
+                        class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-amber-500 transition">
                 </div>
 
-                <!-- 建立新房間 -->
-                <button id="create-room-btn" disabled
-                    class="w-full py-3.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed text-slate-950 font-bold text-base shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition">
-                    <i class="fa-solid fa-plus-circle"></i>
-                    建立新測試房間 (成為房主)
+                <!-- 建立 P2P 房間 (房主) -->
+                <button id="create-room-btn"
+                    class="w-full py-3.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-base shadow-lg shadow-amber-500/20 flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-crown"></i>
+                    建立 P2P 房間 (成為房主)
                 </button>
 
-                <div class="relative flex items-center py-2">
+                <div class="relative flex items-center py-1">
                     <div class="flex-grow border-t border-slate-700"></div>
-                    <span class="flex-shrink mx-4 text-slate-500 text-xs font-medium">或者加入現有房間</span>
+                    <span class="flex-shrink mx-3 text-slate-500 text-xs font-medium">或輸入房號加入組員</span>
                     <div class="flex-grow border-t border-slate-700"></div>
                 </div>
 
-                <!-- 加入房間 -->
+                <!-- 加入 P2P 房間 (組員) -->
                 <div class="flex gap-2">
                     <input id="room-code-input" type="text" maxlength="6" placeholder="輸入 6 碼房間代碼"
                         class="flex-1 px-4 py-3 rounded-xl bg-slate-800 border border-slate-600 text-white uppercase font-mono tracking-widest placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500 transition">
-                    <button id="join-room-btn" disabled
-                        class="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold shadow-lg shadow-emerald-600/20 transition whitespace-nowrap">
-                        加入
+                    <button id="join-room-btn"
+                        class="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-lg shadow-emerald-600/20 transition whitespace-nowrap">
+                        加入房間
                     </button>
                 </div>
+
+                <!-- 單機離線測試模式 -->
+                <button id="offline-mode-btn"
+                    class="w-full py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 font-semibold text-sm flex items-center justify-center gap-2 transition">
+                    <i class="fa-solid fa-flask text-indigo-400"></i>
+                    單機離線測試模式 (搭配 Bot 單人測試)
+                </button>
             </div>
 
-            <div class="mt-8 pt-5 border-t border-slate-800 text-center text-xs text-slate-500">
-                支援 2～6 人連線測試・內建模擬玩家 (Bot) 方便單人調整數值
+            <div class="mt-6 pt-4 border-t border-slate-800 text-center text-xs text-slate-500 leading-relaxed">
+                提示：房主需保持網頁開啟；若遇嚴格 Wi-Fi 防火牆導致連線失敗，可切換手機熱點或使用單機模式。
             </div>
         </div>
     </div>
@@ -162,26 +163,28 @@
                 <button id="leave-room-btn" title="離開房間" class="p-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
                     <i class="fa-solid fa-arrow-right-from-bracket fa-flip-horizontal"></i>
                 </button>
-                <div class="flex items-center gap-2 min-w-0">
-                    <span class="font-black text-amber-400 text-sm sm:text-base truncate hidden sm:inline">道奇城沙盒</span>
-                    <div class="flex items-center gap-1.5 bg-slate-800 border border-slate-600 rounded-lg px-2.5 py-1">
-                        <span class="text-[11px] text-slate-400">房號</span>
-                        <span id="display-room-code" class="font-mono font-bold text-white tracking-wider text-sm">------</span>
-                        <button id="copy-room-code-btn" title="複製房號" class="text-slate-400 hover:text-amber-400 ml-1 transition">
-                            <i class="fa-regular fa-copy text-xs"></i>
-                        </button>
-                    </div>
+
+                <!-- 房號與複製按鈕 -->
+                <div class="flex items-center gap-1.5 bg-slate-800 border border-slate-600 rounded-lg px-2.5 py-1">
+                    <span class="text-[11px] text-slate-400 hidden sm:inline">房號</span>
+                    <span id="display-room-code" class="font-mono font-bold text-white tracking-wider text-sm">------</span>
+                    <button id="copy-room-code-btn" title="複製代碼" class="text-slate-400 hover:text-amber-400 ml-1 transition">
+                        <i class="fa-regular fa-copy text-xs"></i>
+                    </button>
                 </div>
-                <span id="rule-mode-badge" class="hidden md:inline-flex items-center px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium">
-                    自由沙盒
-                </span>
+
+                <!-- 連線狀態燈號 -->
+                <div id="conn-status-badge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-600 text-xs font-medium text-slate-200 whitespace-nowrap">
+                    <span id="conn-status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                    <span id="conn-status-text">連線中</span>
+                </div>
             </div>
 
-            <!-- 頂部右側快捷按鈕 -->
+            <!-- 頂部右側按鈕 -->
             <div class="flex items-center gap-1.5 sm:gap-2">
-                <div class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-slate-300">
+                <div class="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/80 border border-slate-700 text-xs text-slate-300">
                     <i class="fa-solid fa-layer-group text-slate-400"></i>
-                    牌庫: <span id="deck-count" class="font-bold text-white">0</span>
+                    牌堆: <span id="deck-count" class="font-bold text-white">0</span>
                 </div>
                 <button id="toggle-rules-btn" class="px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition">
                     <i class="fa-solid fa-sliders text-amber-400"></i>
@@ -200,17 +203,16 @@
             <!-- 中央遊戲桌面 -->
             <main class="flex-1 felt-bg flex flex-col justify-between overflow-y-auto p-2 sm:p-4 relative">
 
-                <!-- 1. 其他玩家區域 (上方網格) -->
+                <!-- 1. 所有玩家狀態區 (上方網格) -->
                 <section id="players-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3 mb-3">
                     <!-- 動態生成玩家卡片 -->
                 </section>
 
-                <!-- 2. 桌面中央：底池 (Pot) + 公開出牌區 + 沙盒快速控制 -->
+                <!-- 2. 桌面中央：公共底池 + 沙盒流程控制 + 公開出牌區 -->
                 <section class="flex-1 flex flex-col items-center justify-center my-2 min-h-[220px]">
 
-                    <!-- 公共底池與沙盒回合控制列 -->
-                    <div class="w-full max-w-4xl bg-slate-900/75 border border-emerald-800/60 backdrop-blur-md rounded-2xl p-3 sm:p-4 shadow-xl mb-4 flex flex-col md:flex-row items-center justify-between gap-3">
-                        <!-- 底池顯示 -->
+                    <!-- 公共底池與沙盒控制列 -->
+                    <div class="w-full max-w-5xl bg-slate-900/80 border border-emerald-800/70 backdrop-blur-md rounded-2xl p-3 sm:p-4 shadow-xl mb-4 flex flex-col lg:flex-row items-center justify-between gap-3">
                         <div class="flex items-center gap-3">
                             <div class="w-12 h-12 rounded-full bg-amber-500/20 border-2 border-amber-400 flex items-center justify-center text-amber-400 shadow-inner">
                                 <i class="fa-solid fa-coins text-xl"></i>
@@ -220,49 +222,49 @@
                                 <div id="pot-amount" class="text-2xl sm:text-3xl font-black text-amber-400 leading-none">0</div>
                             </div>
                             <button id="take-pot-btn" class="ml-2 px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs shadow transition">
-                                收走底池
+                                收割底池
                             </button>
                         </div>
 
-                        <!-- 沙盒流程控制按鈕 (不鎖死邏輯) -->
+                        <!-- 沙盒控制按鈕 -->
                         <div class="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
                             <button id="deal-round-btn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 shadow transition">
                                 <i class="fa-solid fa-shuffle"></i> 洗牌開局
                             </button>
                             <button id="draw-one-all-btn" class="px-2.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-semibold text-xs flex items-center gap-1 transition">
-                                <i class="fa-solid fa-plus"></i> 全員補1張
+                                <i class="fa-solid fa-plus"></i> 全員補 1 張
                             </button>
                             <button id="reveal-all-btn" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold text-xs flex items-center gap-1 transition">
                                 <i class="fa-solid fa-eye"></i> 全部翻開
                             </button>
-                            <button id="clear-table-btn" class="px-2.5 py-1.5 rounded-lg bg-rose-600/80 hover:bg-rose-500 text-white font-semibold text-xs flex items-center gap-1 transition">
-                                <i class="fa-solid fa-broom"></i> 清空桌面
-                            </button>
-                            <button id="next-turn-btn" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center gap-1 transition">
-                                <i class="fa-solid fa-forward-step"></i> 下一回合
+                            <button id="clear-table-btn" class="px-2.5 py-1.5 rounded-lg bg-rose-600/85 hover:bg-rose-500 text-white font-semibold text-xs flex items-center gap-1 transition">
+                                <i class="fa-solid fa-broom"></i> 清空桌面／下一回合
                             </button>
                         </div>
                     </div>
 
-                    <!-- 桌面中央公開出牌區 -->
+                    <!-- 公開出牌區 -->
                     <div class="w-full max-w-5xl bg-black/25 border border-dashed border-emerald-700/70 rounded-2xl p-3 sm:p-5 min-h-[160px] flex flex-col">
                         <div class="flex items-center justify-between mb-3">
-                            <span class="text-xs font-semibold text-emerald-300/80 uppercase tracking-wider flex items-center gap-1.5">
-                                <i class="fa-solid fa-table-cells"></i> 桌面出牌區 (公開)
+                            <span class="text-xs font-semibold text-emerald-300/90 uppercase tracking-wider flex items-center gap-1.5">
+                                <i class="fa-solid fa-table-cells"></i> 桌面出牌區 (點擊蓋牌可翻開)
                             </span>
-                            <span id="round-counter" class="text-xs text-slate-400 font-mono">回合 #1</span>
+                            <div class="flex items-center gap-3 text-xs text-slate-300 font-mono">
+                                <span class="md:hidden">牌堆: <b id="deck-count-mobile" class="text-white">0</b></span>
+                                <span id="round-counter">回合 #1</span>
+                            </div>
                         </div>
                         <div id="table-cards-area" class="flex flex-wrap items-center justify-center gap-3 sm:gap-4 flex-1">
-                            <div class="text-slate-400/60 text-sm italic">目前桌面上沒有牌，請從下方手牌區選擇「明牌」或「蓋牌」打出</div>
+                            <div class="text-slate-400/60 text-sm italic text-center">目前桌面上沒有牌，請從下方手牌區選擇「明牌」或「蓋牌」打出</div>
                         </div>
                     </div>
                 </section>
 
-                <!-- 3. 我的手牌與籌碼操作區 (底部固定面板) -->
+                <!-- 3. 我的手牌與籌碼操作區 -->
                 <section class="w-full max-w-5xl mx-auto bg-slate-900/95 border border-slate-700 rounded-2xl p-3 sm:p-4 shadow-2xl mt-2">
                     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-3 pb-3 border-b border-slate-800">
-                        <!-- 我的狀態與籌碼 -->
-                        <div class="flex items-center justify-between sm:justify-start gap-4">
+                        <!-- 我的狀態與出牌按鈕 -->
+                        <div class="flex flex-wrap items-center justify-between sm:justify-start gap-3 sm:gap-4">
                             <div>
                                 <div class="text-xs text-slate-400">我的手牌 (<span id="my-hand-count">0</span> 張)</div>
                                 <div class="text-sm font-bold text-white flex items-center gap-2">
@@ -272,17 +274,16 @@
                                     </span>
                                 </div>
                             </div>
-                            <!-- 出牌控制按鈕 -->
                             <div class="flex items-center gap-2">
                                 <button id="play-faceup-btn" disabled
                                     class="px-3 sm:px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition">
-                                    <i class="fa-solid fa-eye"></i> 明牌打出
+                                    <i class="fa-solid fa-eye"></i> 明牌出牌
                                 </button>
                                 <button id="play-facedown-btn" disabled
                                     class="px-3 sm:px-4 py-2 rounded-xl bg-slate-600 hover:bg-slate-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow transition">
-                                    <i class="fa-solid fa-eye-slash"></i> 蓋牌打出
+                                    <i class="fa-solid fa-eye-slash"></i> 蓋牌出牌
                                 </button>
-                                <button id="draw-card-btn" class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold transition" title="抽一張牌">
+                                <button id="draw-card-btn" class="px-2.5 sm:px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold transition">
                                     <i class="fa-solid fa-hand-holding"></i> 抽牌
                                 </button>
                             </div>
@@ -294,37 +295,31 @@
                             <button data-bet="1" class="bet-btn px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/40 text-amber-300 font-bold text-xs transition">+1</button>
                             <button data-bet="5" class="bet-btn px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/40 text-amber-300 font-bold text-xs transition">+5</button>
                             <button data-bet="10" class="bet-btn px-2.5 py-1.5 rounded-lg bg-amber-600/20 hover:bg-amber-600/40 border border-amber-500/40 text-amber-300 font-bold text-xs transition">+10</button>
-                            <div class="flex items-center">
-                                <input id="custom-bet-input" type="number" min="1" value="2" class="w-14 px-2 py-1.5 rounded-l-lg bg-slate-800 border border-slate-600 text-white text-xs text-center focus:outline-none">
-                                <button id="custom-bet-btn" class="px-2.5 py-1.5 rounded-r-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">投</button>
-                            </div>
-                            <button id="reset-chips-btn" class="ml-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-300 text-xs transition" title="重設所有人籌碼">
-                                <i class="fa-solid fa-rotate"></i> 重設籌碼
-                            </button>
+                            <button id="bet-minus-1-btn" class="px-2.5 py-1.5 rounded-lg bg-rose-600/20 hover:bg-rose-600/40 border border-rose-500/40 text-rose-300 font-bold text-xs transition" title="收回 1 籌碼">-1</button>
+                            <button id="all-in-btn" class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition">全部下注</button>
                         </div>
                     </div>
 
                     <!-- 手牌列表 -->
-                    <div id="my-hand-area" class="flex items-center gap-2 sm:gap-3 overflow-x-auto pb-2 pt-2 min-h-[115px]">
+                    <div id="my-hand-area" class="flex items-center gap-2 sm:gap-3 overflow-x-auto pb-2 pt-2 min-h-[118px]">
                         <div class="text-slate-500 text-sm italic mx-auto">尚無手牌，點擊「洗牌開局」或「抽牌」取得卡牌</div>
                     </div>
                 </section>
             </main>
 
-            <!-- 右側滑出面板 1：規則設定面板 (沙盒核心) -->
+            <!-- 右側滑出面板 1：規則設定與 Bot 測試 -->
             <aside id="rules-panel" class="hidden w-72 sm:w-80 bg-slate-900 border-l border-slate-700 flex flex-col z-40 absolute right-0 top-0 bottom-0 lg:relative shadow-2xl">
                 <div class="p-4 border-b border-slate-800 flex items-center justify-between">
                     <h2 class="font-bold text-white flex items-center gap-2">
-                        <i class="fa-solid fa-sliders text-amber-400"></i> 規則討論設定
+                        <i class="fa-solid fa-sliders text-amber-400"></i> 規則設定面板
                     </h2>
                     <button id="close-rules-btn" class="text-slate-400 hover:text-white"><i class="fa-solid fa-xmark"></i></button>
                 </div>
                 <div class="p-4 overflow-y-auto space-y-4 flex-1 text-sm">
                     <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs leading-relaxed">
-                        此面板專為小組測試數值使用。修改後點擊「套用設定」，建議搭配「洗牌開局」生效。
+                        修改規則後點擊「套用並同步」，接著按「洗牌開局」即可使用新牌堆測試。
                     </div>
 
-                    <!-- 數字範圍 -->
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label class="block text-xs text-slate-400 mb-1">最小數字</label>
@@ -336,39 +331,24 @@
                         </div>
                     </div>
 
-                    <!-- 副數 / 重複張數 -->
                     <div>
-                        <label class="block text-xs text-slate-400 mb-1">每個數字的重複張數 (副數)</label>
+                        <label class="block text-xs text-slate-400 mb-1">每個數字重複幾張 (花色概念)</label>
                         <input id="rule-copies" type="number" min="1" max="6" value="2" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 text-white">
                     </div>
 
-                    <!-- 初始手牌與籌碼 -->
                     <div class="grid grid-cols-2 gap-3">
                         <div>
-                            <label class="block text-xs text-slate-400 mb-1">初始手牌數</label>
-                            <input id="rule-init-hand" type="number" min="1" max="10" value="4" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 text-white">
+                            <label class="block text-xs text-slate-400 mb-1">開局手牌數</label>
+                            <input id="rule-init-hand" type="number" min="1" max="12" value="5" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 text-white">
                         </div>
                         <div>
-                            <label class="block text-xs text-slate-400 mb-1">初始籌碼數</label>
-                            <input id="rule-init-chips" type="number" min="1" max="500" value="20" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 text-white">
+                            <label class="block text-xs text-slate-400 mb-1">預設初始籌碼</label>
+                            <input id="rule-init-chips" type="number" min="1" max="1000" value="100" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 text-white">
                         </div>
                     </div>
 
-                    <!-- 結算方式標籤 -->
-                    <div>
-                        <label class="block text-xs text-slate-400 mb-1">結算模式標籤 (純紀錄用)</label>
-                        <select id="rule-mode-select" class="w-full px-3 py-2 rounded-lg bg-slate-800 border border-slate-600 text-white">
-                            <option value="自由沙盒">自由沙盒 (不限規則)</option>
-                            <option value="比大">比大獲勝</option>
-                            <option value="比小">比小獲勝</option>
-                            <option value="競標吹牛">競標 / 吹牛模式</option>
-                            <option value="吃墩">吃墩機制</option>
-                        </select>
-                    </div>
-
-                    <!-- 顏色區分花色開關 -->
                     <label class="flex items-center justify-between p-3 rounded-xl bg-slate-800/80 border border-slate-700 cursor-pointer">
-                        <span class="text-xs font-medium text-slate-200">用顏色邊框區分重複張數 (花色)</span>
+                        <span class="text-xs font-medium text-slate-200">顏色邊框區分重複張數</span>
                         <input id="rule-use-colors" type="checkbox" checked class="w-4 h-4 accent-amber-500">
                     </label>
 
@@ -376,24 +356,33 @@
                         套用並同步規則
                     </button>
 
-                    <!-- 單人測試：新增模擬玩家 (Bot) -->
+                    <button id="reset-chips-btn" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-semibold transition">
+                        <i class="fa-solid fa-rotate mr-1"></i> 重設全員籌碼與底池
+                    </button>
+
+                    <!-- 模擬玩家 (Bot) -->
                     <div class="pt-4 border-t border-slate-800 space-y-2">
-                        <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">測試工具 (人數不足時)</div>
-                        <button id="add-bot-btn" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition">
-                            <i class="fa-solid fa-robot"></i> 新增模擬玩家 (Bot)
-                        </button>
+                        <div class="text-xs font-semibold text-slate-400 uppercase tracking-wider">模擬玩家 (Bot) 測試</div>
+                        <div class="grid grid-cols-2 gap-2">
+                            <button id="add-bot-btn" class="py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs flex items-center justify-center gap-1 transition">
+                                <i class="fa-solid fa-robot"></i> 新增 Bot
+                            </button>
+                            <button id="remove-bots-btn" class="py-2 rounded-xl bg-rose-600/80 hover:bg-rose-500 text-white font-semibold text-xs flex items-center justify-center gap-1 transition">
+                                <i class="fa-solid fa-trash"></i> 移除所有 Bot
+                            </button>
+                        </div>
                         <button id="bot-auto-play-btn" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
-                            <i class="fa-solid fa-play"></i> 讓所有 Bot 隨機出牌 / 下注
+                            <i class="fa-solid fa-play text-emerald-400"></i> Bot 隨機行動 (出牌+下注)
                         </button>
                     </div>
                 </div>
             </aside>
 
-            <!-- 右側滑出面板 2：即時動作紀錄 (Game Log) -->
+            <!-- 右側滑出面板 2：即時動作紀錄 -->
             <aside id="log-panel" class="hidden w-72 sm:w-80 bg-slate-900 border-l border-slate-700 flex flex-col z-40 absolute right-0 top-0 bottom-0 lg:relative shadow-2xl">
                 <div class="p-4 border-b border-slate-800 flex items-center justify-between">
                     <h2 class="font-bold text-white flex items-center gap-2">
-                        <i class="fa-solid fa-clock-rotate-left text-emerald-400"></i> 動作紀錄
+                        <i class="fa-solid fa-clock-rotate-left text-emerald-400"></i> 即時動作紀錄
                     </h2>
                     <div class="flex items-center gap-2">
                         <button id="clear-log-btn" class="text-xs text-slate-400 hover:text-rose-400">清空</button>
@@ -408,42 +397,36 @@
         </div>
     </div>
 
-    <!-- ==================== Firebase 與核心遊戲邏輯 ==================== -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
-        // -------------------------------------------------------------
-        // 1. 全域設定與 Firebase 初始化
-        // -------------------------------------------------------------
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'dodge-city-sandbox';
-        let app = null, db = null, auth = null;
-        let currentUser = null;
-        let isLocalMode = false; // 若無 firebaseConfig 時自動降級為單機測試模式
-
+    <!-- ==================== PeerJS P2P 核心與遊戲邏輯 ==================== -->
+    <script>
         // 花色邊框配色 (用於區分重複張數)
         const SUIT_COLORS = [
-            { name: '黑', border: 'border-slate-800', text: 'text-slate-900', dot: 'bg-slate-800' },
-            { name: '紅', border: 'border-rose-600', text: 'text-rose-600', dot: 'bg-rose-600' },
-            { name: '藍', border: 'border-blue-600', text: 'text-blue-600', dot: 'bg-blue-600' },
-            { name: '綠', border: 'border-emerald-600', text: 'text-emerald-600', dot: 'bg-emerald-600' },
-            { name: '紫', border: 'border-purple-600', text: 'text-purple-600', dot: 'bg-purple-600' },
-            { name: '橘', border: 'border-amber-600', text: 'text-amber-600', dot: 'bg-amber-600' }
+            { border: 'border-slate-800', text: 'text-slate-900', dot: 'bg-slate-800' },
+            { border: 'border-rose-600', text: 'text-rose-600', dot: 'bg-rose-600' },
+            { border: 'border-blue-600', text: 'text-blue-600', dot: 'bg-blue-600' },
+            { border: 'border-emerald-600', text: 'text-emerald-600', dot: 'bg-emerald-600' },
+            { border: 'border-purple-600', text: 'text-purple-600', dot: 'bg-purple-600' },
+            { border: 'border-amber-600', text: 'text-amber-600', dot: 'bg-amber-600' }
         ];
 
+        const PEER_PREFIX = 'dodge-city-';
+
         // 應用程式狀態
-        let currentRoomCode = null;
-        let roomState = null;
-        let unsubscribeRoom = null;
+        let myId = 'u_' + Math.random().toString(36).substring(2, 9);
+        let myName = '玩家';
+        let role = 'offline'; // 'host' | 'client' | 'offline'
+        let roomCode = '';
+        let peer = null;
+        let hostConn = null;        // Client 用來連線到 Host 的 DataConnection
+        let clientConns = {};       // Host 用來管理所有 Client 的 DataConnection { peerId: conn }
+        let gameState = null;       // 房主維護的唯一真實狀態
         let selectedCardId = null;
 
-        // 取得房間 Firestore 文件路徑 (嚴格遵循 RULE 1)
-        const getRoomDocRef = (code) => doc(db, 'artifacts', appId, 'public', 'data', 'rooms', code);
-
-        // DOM 工具函數
         const $ = (id) => document.getElementById(id);
 
+        // -------------------------------------------------------------
+        // 工具函數：Toast 與 Modal
+        // -------------------------------------------------------------
         function showToast(msg, type = 'info') {
             const container = $('toast-container');
             const el = document.createElement('div');
@@ -467,14 +450,12 @@
             $('modal-content').innerHTML = contentHtml;
             $('custom-modal').classList.remove('hidden');
             $('custom-modal').classList.add('flex');
-
             const cleanup = () => {
                 $('custom-modal').classList.add('hidden');
                 $('custom-modal').classList.remove('flex');
                 $('modal-confirm-btn').onclick = null;
                 $('modal-cancel-btn').onclick = null;
             };
-
             $('modal-cancel-btn').onclick = cleanup;
             $('modal-confirm-btn').onclick = () => {
                 cleanup();
@@ -482,76 +463,23 @@
             };
         }
 
-        // 初始化 Firebase 與匿名驗證 (嚴格遵循 RULE 3)
-        async function initApp() {
-            try {
-                if (typeof __firebase_config !== 'undefined' && __firebase_config) {
-                    const firebaseConfig = JSON.parse(__firebase_config);
-                    app = initializeApp(firebaseConfig);
-                    db = getFirestore(app);
-                    auth = getAuth(app);
-
-                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                        await signInWithCustomToken(auth, __initial_auth_token);
-                    } else {
-                        await signInAnonymously(auth);
-                    }
-
-                    currentUser = auth.currentUser;
-                    if (!currentUser) {
-                        throw new Error('無法取得使用者驗證資訊');
-                    }
-
-                    $('auth-status-dot').className = 'w-2 h-2 rounded-full bg-emerald-500';
-                    $('auth-status-text').textContent = '已連線至即時同步伺服器';
-                } else {
-                    throw new Error('未偵測到雲端設定，啟動單機模擬模式');
-                }
-            } catch (err) {
-                console.warn(err);
-                isLocalMode = true;
-                currentUser = { uid: 'local-' + Math.random().toString(36).substring(2, 9) };
-                $('auth-status-dot').className = 'w-2 h-2 rounded-full bg-amber-400';
-                $('auth-status-text').textContent = '單機測試模式 (無需網路同步)';
-            }
-
-            $('create-room-btn').disabled = false;
-            $('join-room-btn').disabled = false;
+        function setConnStatus(statusText, dotColorClass) {
+            $('conn-status-text').textContent = statusText;
+            $('conn-status-dot').className = `w-2 h-2 rounded-full ${dotColorClass}`;
         }
 
-        // -------------------------------------------------------------
-        // 2. 狀態更新輔助函數 (同時支援 Firestore 與單機模式)
-        // -------------------------------------------------------------
-        async function saveRoomState(newState) {
-            roomState = newState;
-            if (isLocalMode) {
-                renderGame();
-                return;
-            }
-            if (!currentUser || !currentRoomCode) return;
-            try {
-                await setDoc(getRoomDocRef(currentRoomCode), newState);
-            } catch (err) {
-                console.error('儲存房間狀態失敗:', err);
-                showToast('同步失敗，請稍後再試', 'error');
-            }
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) code += chars.charAt(Math.floor(Math.random() * chars.length));
+            return code;
         }
 
-        function addLog(state, text) {
-            const now = new Date();
-            const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
-            if (!state.logs) state.logs = [];
-            state.logs.unshift({ id: Date.now() + Math.random(), time, text });
-            if (state.logs.length > 60) state.logs.pop();
-        }
-
-        // 產生洗好的牌組
         function createShuffledDeck(rules) {
             const deck = [];
             const min = Number(rules.minNum) ?? 1;
             const max = Number(rules.maxNum) ?? 10;
             const copies = Math.max(1, Number(rules.copies) || 2);
-
             for (let c = 0; c < copies; c++) {
                 const suitIdx = c % SUIT_COLORS.length;
                 for (let n = min; n <= max; n++) {
@@ -562,7 +490,6 @@
                     });
                 }
             }
-            // Fisher-Yates 洗牌演算法
             for (let i = deck.length - 1; i > 0; i--) {
                 const j = Math.floor(Math.random() * (i + 1));
                 [deck[i], deck[j]] = [deck[j], deck[i]];
@@ -570,136 +497,362 @@
             return deck;
         }
 
-        function generateRoomCode() {
-            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-            let code = '';
-            for (let i = 0; i < 6; i++) {
-                code += chars.charAt(Math.floor(Math.random() * chars.length));
-            }
-            return code;
-        }
-
-        // -------------------------------------------------------------
-        // 3. 房間建立與加入邏輯
-        // -------------------------------------------------------------
-        $('create-room-btn').addEventListener('click', async () => {
-            const name = $('player-name-input').value.trim() || '房主';
-            const code = generateRoomCode();
-            const defaultRules = {
+        function createInitialState(code, hostId, hostName) {
+            const rules = {
                 minNum: 1,
                 maxNum: 10,
                 copies: 2,
-                initHand: 4,
-                initChips: 20,
-                mode: '自由沙盒',
+                initHand: 5,
+                initChips: 100,
                 useColors: true
             };
-
-            const initialState = {
+            const state = {
                 roomCode: code,
-                hostId: currentUser.uid,
-                rules: defaultRules,
+                rules,
                 pot: 0,
                 round: 1,
-                turnIndex: 0,
-                deck: createShuffledDeck(defaultRules),
-                tableCards: [], // { cardId, value, suitIdx, ownerId, ownerName, faceUp }
+                deck: createShuffledDeck(rules),
+                tableCards: [],
                 players: [
-                    {
-                        id: currentUser.uid,
-                        name: name,
-                        chips: defaultRules.initChips,
-                        hand: [],
-                        isBot: false,
-                        status: '準備中'
-                    }
+                    { id: hostId, name: hostName, chips: rules.initChips, hand: [], isBot: false }
                 ],
                 logs: []
             };
+            addLog(state, `${hostName} 建立了房間 (${code})`);
+            return state;
+        }
 
-            addLog(initialState, `${name} 建立了測試房間 (${code})`);
-            currentRoomCode = code;
-            await saveRoomState(initialState);
-            enterGameView(code);
-        });
+        function addLog(state, text) {
+            const now = new Date();
+            const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+            if (!state.logs) state.logs = [];
+            state.logs.unshift({ time, text });
+            if (state.logs.length > 80) state.logs.pop();
+        }
 
-        $('join-room-btn').addEventListener('click', async () => {
-            const name = $('player-name-input').value.trim() || '測試員';
-            const code = $('room-code-input').value.trim().toUpperCase();
-            if (code.length < 4) {
-                showToast('請輸入正確的房間代碼', 'warn');
-                return;
-            }
-
-            if (isLocalMode) {
-                showToast('單機模式下無法加入其他房間，請點選「建立新測試房間」', 'warn');
-                return;
-            }
-
-            try {
-                const snap = await getDoc(getRoomDocRef(code));
-                if (!snap.exists()) {
-                    showToast('找不到此房間代碼', 'error');
-                    return;
+        // -------------------------------------------------------------
+        // 核心狀態同步：Action 分發與廣播
+        // -------------------------------------------------------------
+        function dispatchAction(action) {
+            if (role === 'client') {
+                if (hostConn && hostConn.open) {
+                    hostConn.send({ type: 'ACTION', action });
+                } else {
+                    showToast('與房主連線已中斷，無法操作', 'error');
                 }
-                const data = snap.data();
-                if (!data.players.some(p => p.id === currentUser.uid)) {
-                    if (data.players.length >= 6) {
-                        showToast('房間已滿 (最多 6 位玩家)', 'warn');
-                        return;
-                    }
-                    data.players.push({
-                        id: currentUser.uid,
-                        name: name,
-                        chips: data.rules.initChips,
-                        hand: [],
-                        isBot: false,
-                        status: '已加入'
-                    });
-                    addLog(data, `${name} 加入了房間`);
-                    await setDoc(getRoomDocRef(code), data);
-                }
-                currentRoomCode = code;
-                enterGameView(code);
-            } catch (err) {
-                console.error(err);
-                showToast('加入房間失敗', 'error');
-            }
-        });
-
-        function enterGameView(code) {
-            $('lobby-view').classList.add('hidden');
-            $('game-view').classList.remove('hidden');
-            $('display-room-code').textContent = code;
-
-            if (!isLocalMode) {
-                if (unsubscribeRoom) unsubscribeRoom();
-                unsubscribeRoom = onSnapshot(
-                    getRoomDocRef(code),
-                    (docSnap) => {
-                        if (docSnap.exists()) {
-                            roomState = docSnap.data();
-                            renderGame();
-                        }
-                    },
-                    (error) => {
-                        console.error('監聽房間失敗:', error);
-                        showToast('即時連線中斷', 'error');
-                    }
-                );
             } else {
+                // Host 或 Offline 直接處理並廣播
+                processAction(action);
                 renderGame();
+                if (role === 'host') broadcastState();
             }
         }
 
-        $('leave-room-btn').addEventListener('click', () => {
-            showConfirmModal('離開房間', '確定要返回大廳嗎？', () => {
-                if (unsubscribeRoom) {
-                    unsubscribeRoom();
-                    unsubscribeRoom = null;
+        function broadcastState() {
+            const payload = { type: 'STATE', state: gameState };
+            Object.values(clientConns).forEach(conn => {
+                if (conn && conn.open) {
+                    try { conn.send(payload); } catch (e) { console.warn(e); }
                 }
-                currentRoomCode = null;
-                roomState = null;
+            });
+        }
+
+        // 所有遊戲規則與狀態變更皆在此統一處理 (Host / Offline)
+        function processAction(action) {
+            if (!gameState) return;
+            const state = gameState;
+            const actor = state.players.find(p => p.id === action.playerId);
+
+            switch (action.type) {
+                case 'PLAY_CARD': {
+                    if (!actor) return;
+                    const idx = actor.hand.findIndex(c => c.id === action.cardId);
+                    if (idx === -1) return;
+                    const [card] = actor.hand.splice(idx, 1);
+                    state.tableCards.push({
+                        cardId: card.id,
+                        value: card.value,
+                        suitIdx: card.suitIdx,
+                        ownerId: actor.id,
+                        ownerName: actor.name,
+                        faceUp: !!action.faceUp
+                    });
+                    if (action.faceUp) {
+                        addLog(state, `<span class="text-emerald-300 font-bold">${actor.name}</span> 明牌打出 <b>${card.value}</b>`);
+                    } else {
+                        addLog(state, `<span class="text-amber-300 font-bold">${actor.name}</span> 出了 1 張蓋牌`);
+                    }
+                    break;
+                }
+                case 'DRAW_CARD': {
+                    if (!actor) return;
+                    if (state.deck.length === 0) return;
+                    actor.hand.push(state.deck.pop());
+                    addLog(state, `${actor.name} 抽了 1 張牌`);
+                    break;
+                }
+                case 'TOGGLE_FLIP': {
+                    const tc = state.tableCards[action.index];
+                    if (!tc) return;
+                    tc.faceUp = !tc.faceUp;
+                    addLog(state, `${tc.ownerName} 的牌被${tc.faceUp ? `翻開為 <b>${tc.value}</b>` : '蓋上'}`);
+                    break;
+                }
+                case 'BET': {
+                    if (!actor) return;
+                    const amount = Number(action.amount) || 0;
+                    actor.chips -= amount;
+                    state.pot += amount;
+                    if (amount > 0) {
+                        addLog(state, `<span class="text-amber-300 font-bold">${actor.name}</span> 下注了 <b>${amount}</b> (底池: ${state.pot})`);
+                    } else if (amount < 0) {
+                        addLog(state, `${actor.name} 從底池收回 <b>${Math.abs(amount)}</b>`);
+                    }
+                    break;
+                }
+                case 'ALL_IN': {
+                    if (!actor || actor.chips <= 0) return;
+                    const all = actor.chips;
+                    actor.chips = 0;
+                    state.pot += all;
+                    addLog(state, `<span class="text-amber-400 font-black">${actor.name}</span> 全部下注 <b>${all}</b>！(底池: ${state.pot})`);
+                    break;
+                }
+                case 'TAKE_POT': {
+                    const target = state.players.find(p => p.id === action.targetId);
+                    if (!target || state.pot <= 0) return;
+                    const won = state.pot;
+                    target.chips += won;
+                    state.pot = 0;
+                    addLog(state, `<span class="text-amber-400 font-bold">${target.name}</span> 收割了底池 <b>${won}</b> 籌碼`);
+                    break;
+                }
+                case 'ADJUST_CHIPS': {
+                    const target = state.players.find(p => p.id === action.targetId);
+                    if (!target) return;
+                    target.chips += action.delta;
+                    addLog(state, `調整 ${target.name} 籌碼 ${action.delta > 0 ? '+' + action.delta : action.delta} (現為 ${target.chips})`);
+                    break;
+                }
+                case 'DEAL_ROUND': {
+                    state.deck = createShuffledDeck(state.rules);
+                    state.tableCards = [];
+                    state.round = (state.round || 0) + 1;
+                    const handSize = Math.max(1, Number(state.rules.initHand) || 5);
+                    state.players.forEach(p => {
+                        p.hand = [];
+                        for (let i = 0; i < handSize; i++) {
+                            if (state.deck.length > 0) p.hand.push(state.deck.pop());
+                        }
+                    });
+                    addLog(state, `--- 洗牌開局 (每人 ${handSize} 張，範圍 ${state.rules.minNum}~${state.rules.maxNum}) ---`);
+                    break;
+                }
+                case 'DRAW_ALL': {
+                    state.players.forEach(p => {
+                        if (state.deck.length > 0) p.hand.push(state.deck.pop());
+                    });
+                    addLog(state, `全員補 1 張牌 (牌堆剩餘 ${state.deck.length})`);
+                    break;
+                }
+                case 'REVEAL_ALL': {
+                    state.tableCards.forEach(tc => tc.faceUp = true);
+                    const summary = state.tableCards.map(tc => `${tc.ownerName}:${tc.value}`).join('、');
+                    addLog(state, `全部翻開！[${summary || '桌面無牌'}]`);
+                    break;
+                }
+                case 'CLEAR_TABLE': {
+                    state.tableCards = [];
+                    state.round = (state.round || 0) + 1;
+                    addLog(state, `清空桌面，進入回合 #${state.round}`);
+                    break;
+                }
+                case 'RESET_CHIPS': {
+                    const init = Number(state.rules.initChips) || 100;
+                    state.players.forEach(p => p.chips = init);
+                    state.pot = 0;
+                    addLog(state, `全員籌碼重設為 ${init}，底池歸零`);
+                    break;
+                }
+                case 'UPDATE_RULES': {
+                    state.rules = action.rules;
+                    addLog(state, `更新規則：${action.rules.minNum}~${action.rules.maxNum} (${action.rules.copies}副)、開局${action.rules.initHand}張/${action.rules.initChips}籌碼`);
+                    break;
+                }
+                case 'ADD_BOT': {
+                    if (state.players.length >= 8) return;
+                    const num = state.players.filter(p => p.isBot).length + 1;
+                    const botName = `模擬玩家 ${num}`;
+                    state.players.push({
+                        id: 'bot_' + Date.now() + '_' + num,
+                        name: botName,
+                        chips: Number(state.rules.initChips) || 100,
+                        hand: [],
+                        isBot: true
+                    });
+                    addLog(state, `新增了 <span class="text-indigo-300 font-bold">${botName}</span>`);
+                    break;
+                }
+                case 'REMOVE_BOTS': {
+                    state.players = state.players.filter(p => !p.isBot);
+                    addLog(state, `已移除所有模擬玩家 (Bot)`);
+                    break;
+                }
+                case 'BOT_AUTO_PLAY': {
+                    const bots = state.players.filter(p => p.isBot);
+                    bots.forEach(bot => {
+                        if (bot.hand && bot.hand.length > 0) {
+                            const rIdx = Math.floor(Math.random() * bot.hand.length);
+                            const [card] = bot.hand.splice(rIdx, 1);
+                            const faceUp = Math.random() > 0.4;
+                            state.tableCards.push({
+                                cardId: card.id,
+                                value: card.value,
+                                suitIdx: card.suitIdx,
+                                ownerId: bot.id,
+                                ownerName: bot.name,
+                                faceUp
+                            });
+                            addLog(state, `${bot.name} ${faceUp ? `明牌打出 <b>${card.value}</b>` : '出了 1 張蓋牌'}`);
+                        }
+                        const bet = Math.floor(Math.random() * 5) + 1;
+                        bot.chips -= bet;
+                        state.pot += bet;
+                        addLog(state, `${bot.name} 下注了 <b>${bet}</b>`);
+                    });
+                    break;
+                }
+                case 'CLEAR_LOGS': {
+                    state.logs = [];
+                    break;
+                }
+            }
+        }
+
+        // -------------------------------------------------------------
+        // 大廳按鈕：建立 P2P 房間 (Host) / 加入 (Client) / 離線模式
+        // -------------------------------------------------------------
+        $('create-room-btn').addEventListener('click', () => {
+            myName = $('player-name-input').value.trim() || '房主';
+            roomCode = generateRoomCode();
+            role = 'host';
+            const peerId = PEER_PREFIX + roomCode;
+
+            enterGameView();
+            setConnStatus('建立連線中...', 'bg-amber-400 animate-pulse');
+
+            gameState = createInitialState(roomCode, myId, myName);
+            renderGame();
+
+            try {
+                peer = new Peer(peerId);
+                peer.on('open', () => {
+                    setConnStatus('房主 (已連線)', 'bg-emerald-400');
+                    showToast(`房間已建立：${roomCode}`, 'success');
+                });
+                peer.on('connection', (conn) => {
+                    clientConns[conn.peer] = conn;
+                    conn.on('data', (data) => {
+                        if (data.type === 'JOIN') {
+                            if (!gameState.players.some(p => p.id === data.playerId)) {
+                                gameState.players.push({
+                                    id: data.playerId,
+                                    name: data.name || '組員',
+                                    chips: gameState.rules.initChips,
+                                    hand: [],
+                                    isBot: false
+                                });
+                                addLog(gameState, `<span class="text-emerald-300 font-bold">${data.name}</span> 加入了房間`);
+                            }
+                            renderGame();
+                            broadcastState();
+                        } else if (data.type === 'ACTION') {
+                            processAction(data.action);
+                            renderGame();
+                            broadcastState();
+                        }
+                    });
+                    conn.on('close', () => {
+                        delete clientConns[conn.peer];
+                    });
+                });
+                peer.on('error', (err) => {
+                    console.error(err);
+                    setConnStatus('連線異常', 'bg-rose-500');
+                    showToast('P2P 連線發生錯誤：' + err.type, 'error');
+                });
+            } catch (e) {
+                console.error(e);
+                showToast('無法初始化 PeerJS', 'error');
+            }
+        });
+
+        $('join-room-btn').addEventListener('click', () => {
+            myName = $('player-name-input').value.trim() || '組員';
+            const inputCode = $('room-code-input').value.trim().toUpperCase();
+            if (inputCode.length < 4) {
+                showToast('請輸入 6 碼房間代碼', 'warn');
+                return;
+            }
+            roomCode = inputCode;
+            role = 'client';
+            enterGameView();
+            setConnStatus('連線房主中...', 'bg-amber-400 animate-pulse');
+
+            try {
+                peer = new Peer();
+                peer.on('open', () => {
+                    hostConn = peer.connect(PEER_PREFIX + roomCode);
+                    hostConn.on('open', () => {
+                        setConnStatus('組員 (已連線)', 'bg-emerald-400');
+                        hostConn.send({ type: 'JOIN', playerId: myId, name: myName });
+                        showToast('成功加入房間！', 'success');
+                    });
+                    hostConn.on('data', (data) => {
+                        if (data.type === 'STATE') {
+                            gameState = data.state;
+                            renderGame();
+                        }
+                    });
+                    hostConn.on('close', () => {
+                        setConnStatus('已斷線', 'bg-rose-500');
+                        showToast('與房主連線已中斷', 'error');
+                    });
+                });
+                peer.on('error', (err) => {
+                    console.error(err);
+                    setConnStatus('連線失敗', 'bg-rose-500');
+                    showToast('找不到該房間或連線失敗，請確認房號', 'error');
+                });
+            } catch (e) {
+                console.error(e);
+                showToast('無法連線至 PeerJS 伺服器', 'error');
+            }
+        });
+
+        $('offline-mode-btn').addEventListener('click', () => {
+            myName = $('player-name-input').value.trim() || '測試員';
+            roomCode = 'LOCAL';
+            role = 'offline';
+            gameState = createInitialState('LOCAL', myId, myName);
+            enterGameView();
+            setConnStatus('單機離線測試', 'bg-indigo-400');
+            renderGame();
+            showToast('已進入單機離線測試模式', 'info');
+        });
+
+        function enterGameView() {
+            $('lobby-view').classList.add('hidden');
+            $('game-view').classList.remove('hidden');
+            $('display-room-code').textContent = roomCode;
+        }
+
+        $('leave-room-btn').addEventListener('click', () => {
+            showConfirmModal('離開房間', '確定要返回大廳嗎？(若你是房主，房間連線將會關閉)', () => {
+                if (peer) { peer.destroy(); peer = null; }
+                hostConn = null;
+                clientConns = {};
+                gameState = null;
                 selectedCardId = null;
                 $('game-view').classList.add('hidden');
                 $('lobby-view').classList.remove('hidden');
@@ -708,100 +861,87 @@
 
         $('copy-room-code-btn').addEventListener('click', () => {
             const temp = document.createElement('input');
-            temp.value = currentRoomCode;
+            temp.value = roomCode;
             document.body.appendChild(temp);
             temp.select();
             document.execCommand('copy');
             temp.remove();
-            showToast(`已複製房號：${currentRoomCode}`, 'success');
+            showToast(`已複製房號：${roomCode}`, 'success');
         });
 
         // -------------------------------------------------------------
-        // 4. 畫面渲染核心
+        // 畫面渲染函數
         // -------------------------------------------------------------
         function renderGame() {
-            if (!roomState) return;
-            const rules = roomState.rules;
-            const me = roomState.players.find(p => p.id === currentUser.uid);
+            if (!gameState) return;
+            const rules = gameState.rules;
+            const me = gameState.players.find(p => p.id === myId);
 
-            // 更新頂部資訊
-            $('deck-count').textContent = roomState.deck?.length || 0;
-            $('pot-amount').textContent = roomState.pot || 0;
-            $('round-counter').textContent = `回合 #${roomState.round || 1}`;
-            $('rule-mode-badge').textContent = rules.mode || '自由沙盒';
+            $('deck-count').textContent = gameState.deck.length;
+            $('deck-count-mobile').textContent = gameState.deck.length;
+            $('pot-amount').textContent = gameState.pot;
+            $('round-counter').textContent = `回合 #${gameState.round}`;
 
-            // 同步規則面板輸入框 (若未被 focus)
-            if (document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'SELECT') {
+            if (!['INPUT', 'SELECT'].includes(document.activeElement.tagName)) {
                 $('rule-min-num').value = rules.minNum;
                 $('rule-max-num').value = rules.maxNum;
                 $('rule-copies').value = rules.copies;
                 $('rule-init-hand').value = rules.initHand;
                 $('rule-init-chips').value = rules.initChips;
-                $('rule-mode-select').value = rules.mode;
                 $('rule-use-colors').checked = !!rules.useColors;
             }
 
-            // 渲染上方所有玩家卡片
+            // 渲染玩家區
             const playersGrid = $('players-grid');
             playersGrid.innerHTML = '';
-            roomState.players.forEach((p, idx) => {
-                const isTurn = idx === (roomState.turnIndex % roomState.players.length);
-                const isMe = p.id === currentUser.uid;
-                const card = document.createElement('div');
-                card.className = `p-2.5 sm:p-3 rounded-xl border transition relative ${
-                    isTurn
-                        ? 'bg-slate-800/95 border-amber-400 shadow-lg shadow-amber-500/15'
-                        : 'bg-slate-900/80 border-slate-700/80'
-                }`;
-
-                card.innerHTML = `
-                    <div class="flex items-center justify-between gap-1 mb-1.5">
-                        <div class="flex items-center gap-1.5 min-w-0">
-                            ${p.isBot ? '<i class="fa-solid fa-robot text-indigo-400 text-xs"></i>' : '<i class="fa-solid fa-user text-emerald-400 text-xs"></i>'}
-                            <span class="font-bold text-xs sm:text-sm truncate ${isMe ? 'text-amber-300' : 'text-white'}">${p.name}</span>
-                        </div>
-                        ${isTurn ? '<span class="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[10px]">回合</span>' : ''}
+            gameState.players.forEach(p => {
+                const isMe = p.id === myId;
+                const el = document.createElement('div');
+                el.className = `p-2.5 sm:p-3 rounded-xl border ${isMe ? 'bg-slate-800/95 border-amber-400/80' : 'bg-slate-900/85 border-slate-700/80'}`;
+                el.innerHTML = `
+                    <div class="flex items-center gap-1.5 mb-1.5 min-w-0">
+                        ${p.isBot ? '<i class="fa-solid fa-robot text-indigo-400 text-xs"></i>' : '<i class="fa-solid fa-user text-emerald-400 text-xs"></i>'}
+                        <span class="font-bold text-xs sm:text-sm truncate ${isMe ? 'text-amber-300' : 'text-white'}">${p.name}</span>
                     </div>
                     <div class="flex items-center justify-between text-xs mb-2">
                         <span class="text-amber-400 font-mono font-bold"><i class="fa-solid fa-coins mr-1"></i>${p.chips}</span>
-                        <span class="text-slate-300 font-mono"><i class="fa-solid fa-clone mr-1 text-slate-400"></i>${p.hand?.length || 0}</span>
+                        <span class="text-slate-300 font-mono"><i class="fa-solid fa-clone mr-1 text-slate-400"></i>${p.hand.length}</span>
                     </div>
                     <div class="flex items-center gap-1">
-                        <button onclick="window.adjustPlayerChips('${p.id}', 1)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-emerald-600 text-[10px] font-bold text-slate-300 hover:text-white transition">+1</button>
-                        <button onclick="window.adjustPlayerChips('${p.id}', -1)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-rose-600 text-[10px] font-bold text-slate-300 hover:text-white transition">-1</button>
-                        <button onclick="window.givePotToPlayer('${p.id}')" title="給他底池" class="flex-1 py-1 rounded bg-amber-500/20 hover:bg-amber-500 text-[10px] font-bold text-amber-300 hover:text-slate-950 transition">贏池</button>
+                        <button onclick="window.adjustChips('${p.id}', 1)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-emerald-600 text-[10px] font-bold text-slate-300 hover:text-white transition">+1</button>
+                        <button onclick="window.adjustChips('${p.id}', -1)" class="flex-1 py-1 rounded bg-slate-800 hover:bg-rose-600 text-[10px] font-bold text-slate-300 hover:text-white transition">-1</button>
+                        <button onclick="window.takePotFor('${p.id}')" class="flex-1 py-1 rounded bg-amber-500/20 hover:bg-amber-500 text-[10px] font-bold text-amber-300 hover:text-slate-950 transition">收池</button>
                     </div>
                 `;
-                playersGrid.appendChild(card);
+                playersGrid.appendChild(el);
             });
 
-            // 渲染桌面中央出牌區
+            // 渲染桌面公開出牌區
             const tableArea = $('table-cards-area');
             tableArea.innerHTML = '';
-            if (!roomState.tableCards || roomState.tableCards.length === 0) {
+            if (gameState.tableCards.length === 0) {
                 tableArea.innerHTML = '<div class="text-slate-400/60 text-sm italic text-center">目前桌面上沒有牌，請從下方手牌區選擇「明牌」或「蓋牌」打出</div>';
             } else {
-                roomState.tableCards.forEach((tc, idx) => {
+                gameState.tableCards.forEach((tc, idx) => {
                     const suit = SUIT_COLORS[tc.suitIdx % SUIT_COLORS.length];
                     const wrap = document.createElement('div');
                     wrap.className = 'flex flex-col items-center gap-1.5';
-
                     if (tc.faceUp) {
                         wrap.innerHTML = `
-                            <div onclick="window.toggleTableCardFlip(${idx})" title="點擊翻面"
+                            <div onclick="window.flipTableCard(${idx})" title="點擊蓋上"
                                 class="playing-card cursor-pointer w-16 h-24 sm:w-20 sm:h-28 rounded-xl bg-white shadow-xl border-4 ${rules.useColors ? suit.border : 'border-slate-300'} flex items-center justify-center relative">
                                 <span class="text-3xl sm:text-4xl font-black ${rules.useColors ? suit.text : 'text-slate-900'}">${tc.value}</span>
                                 ${rules.useColors ? `<span class="w-2.5 h-2.5 rounded-full ${suit.dot} absolute top-1.5 left-1.5"></span>` : ''}
                             </div>
-                            <span class="text-[11px] font-medium text-slate-300 bg-slate-900/80 px-2 py-0.5 rounded-full max-w-[80px] truncate">${tc.ownerName}</span>
+                            <span class="text-[11px] font-medium text-slate-200 bg-slate-900/85 px-2 py-0.5 rounded-full max-w-[82px] truncate">${tc.ownerName}</span>
                         `;
                     } else {
                         wrap.innerHTML = `
-                            <div onclick="window.toggleTableCardFlip(${idx})" title="點擊翻開此牌"
+                            <div onclick="window.flipTableCard(${idx})" title="點擊翻開此牌"
                                 class="playing-card cursor-pointer w-16 h-24 sm:w-20 sm:h-28 rounded-xl card-back shadow-xl border-2 border-slate-500 flex items-center justify-center">
                                 <i class="fa-solid fa-question text-slate-400 text-2xl"></i>
                             </div>
-                            <span class="text-[11px] font-medium text-amber-300/90 bg-slate-900/80 px-2 py-0.5 rounded-full max-w-[80px] truncate">${tc.ownerName}</span>
+                            <span class="text-[11px] font-medium text-amber-300 bg-slate-900/85 px-2 py-0.5 rounded-full max-w-[82px] truncate">${tc.ownerName}</span>
                         `;
                     }
                     tableArea.appendChild(wrap);
@@ -812,19 +952,15 @@
             if (me) {
                 $('my-display-name').textContent = me.name;
                 $('my-chips-count').textContent = me.chips;
-                $('my-hand-count').textContent = me.hand?.length || 0;
+                $('my-hand-count').textContent = me.hand.length;
 
                 const handArea = $('my-hand-area');
                 handArea.innerHTML = '';
-
-                if (!me.hand || me.hand.length === 0) {
+                if (me.hand.length === 0) {
                     handArea.innerHTML = '<div class="text-slate-500 text-sm italic mx-auto">尚無手牌，點擊「洗牌開局」或「抽牌」取得卡牌</div>';
                     selectedCardId = null;
                 } else {
-                    // 檢查選取的牌是否還在手上
-                    if (selectedCardId && !me.hand.some(c => c.id === selectedCardId)) {
-                        selectedCardId = null;
-                    }
+                    if (selectedCardId && !me.hand.some(c => c.id === selectedCardId)) selectedCardId = null;
                     me.hand.forEach(card => {
                         const suit = SUIT_COLORS[card.suitIdx % SUIT_COLORS.length];
                         const isSelected = card.id === selectedCardId;
@@ -841,211 +977,52 @@
                         handArea.appendChild(btn);
                     });
                 }
-
                 $('play-faceup-btn').disabled = !selectedCardId;
                 $('play-facedown-btn').disabled = !selectedCardId;
             }
 
-            // 渲染動作紀錄 (Game Log)
+            // 渲染紀錄
             const logList = $('log-list');
             logList.innerHTML = '';
-            (roomState.logs || []).forEach(item => {
+            (gameState.logs || []).forEach(item => {
                 const div = document.createElement('div');
-                div.className = 'p-2 rounded-lg bg-slate-800/70 border border-slate-700/50 text-slate-300 leading-relaxed';
+                div.className = 'p-2 rounded-lg bg-slate-800/75 border border-slate-700/50 text-slate-300 leading-relaxed';
                 div.innerHTML = `<span class="text-slate-500 mr-1.5">[${item.time}]</span>${item.text}`;
                 logList.appendChild(div);
             });
         }
 
         // -------------------------------------------------------------
-        // 5. 遊戲操作：出牌、抽牌、翻牌、下注、沙盒控制
+        // UI 操作事件綁定
         // -------------------------------------------------------------
-        async function playSelectedCard(faceUp) {
-            if (!roomState || !selectedCardId) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            const me = state.players.find(p => p.id === currentUser.uid);
-            if (!me) return;
-
-            const idx = me.hand.findIndex(c => c.id === selectedCardId);
-            if (idx === -1) return;
-
-            const [card] = me.hand.splice(idx, 1);
-            state.tableCards.push({
-                cardId: card.id,
-                value: card.value,
-                suitIdx: card.suitIdx,
-                ownerId: me.id,
-                ownerName: me.name,
-                faceUp: faceUp
-            });
-
-            if (faceUp) {
-                addLog(state, `<span class="text-emerald-300 font-bold">${me.name}</span> 明牌打出 <span class="text-white font-bold text-sm">${card.value}</span>`);
-            } else {
-                addLog(state, `<span class="text-amber-300 font-bold">${me.name}</span> 打出一張蓋牌`);
-            }
-
+        $('play-faceup-btn').addEventListener('click', () => {
+            if (!selectedCardId) return;
+            dispatchAction({ type: 'PLAY_CARD', playerId: myId, cardId: selectedCardId, faceUp: true });
             selectedCardId = null;
-            await saveRoomState(state);
-        }
-
-        $('play-faceup-btn').addEventListener('click', () => playSelectedCard(true));
-        $('play-facedown-btn').addEventListener('click', () => playSelectedCard(false));
-
-        $('draw-card-btn').addEventListener('click', async () => {
-            if (!roomState) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            if (!state.deck || state.deck.length === 0) {
-                showToast('牌庫已空，請點擊「洗牌開局」重新建立牌組', 'warn');
-                return;
-            }
-            const me = state.players.find(p => p.id === currentUser.uid);
-            if (!me) return;
-            const card = state.deck.pop();
-            me.hand.push(card);
-            addLog(state, `${me.name} 從牌庫抽了 1 張牌`);
-            await saveRoomState(state);
         });
-
-        // 翻開/蓋上單張桌面牌
-        window.toggleTableCardFlip = async (idx) => {
-            if (!roomState || !roomState.tableCards[idx]) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            const tc = state.tableCards[idx];
-            tc.faceUp = !tc.faceUp;
-            addLog(state, `${tc.ownerName} 的牌被${tc.faceUp ? `翻開為 <b>${tc.value}</b>` : '蓋上'}`);
-            await saveRoomState(state);
-        };
-
-        // 籌碼下注
-        async function placeBet(amount) {
-            if (!roomState || amount <= 0) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            const me = state.players.find(p => p.id === currentUser.uid);
-            if (!me) return;
-            me.chips -= amount;
-            state.pot += amount;
-            addLog(state, `<span class="text-amber-300 font-bold">${me.name}</span> 下注了 <b>${amount}</b> 籌碼 (底池: ${state.pot})`);
-            await saveRoomState(state);
-        }
+        $('play-facedown-btn').addEventListener('click', () => {
+            if (!selectedCardId) return;
+            dispatchAction({ type: 'PLAY_CARD', playerId: myId, cardId: selectedCardId, faceUp: false });
+            selectedCardId = null;
+        });
+        $('draw-card-btn').addEventListener('click', () => dispatchAction({ type: 'DRAW_CARD', playerId: myId }));
+        $('take-pot-btn').addEventListener('click', () => dispatchAction({ type: 'TAKE_POT', targetId: myId }));
 
         document.querySelectorAll('.bet-btn').forEach(btn => {
-            btn.addEventListener('click', () => placeBet(Number(btn.dataset.bet)));
+            btn.addEventListener('click', () => dispatchAction({ type: 'BET', playerId: myId, amount: Number(btn.dataset.bet) }));
         });
+        $('bet-minus-1-btn').addEventListener('click', () => dispatchAction({ type: 'BET', playerId: myId, amount: -1 }));
+        $('all-in-btn').addEventListener('click', () => dispatchAction({ type: 'ALL_IN', playerId: myId }));
 
-        $('custom-bet-btn').addEventListener('click', () => {
-            const val = parseInt($('custom-bet-input').value, 10);
-            if (val > 0) placeBet(val);
-        });
+        window.flipTableCard = (idx) => dispatchAction({ type: 'TOGGLE_FLIP', index: idx });
+        window.adjustChips = (targetId, delta) => dispatchAction({ type: 'ADJUST_CHIPS', targetId, delta });
+        window.takePotFor = (targetId) => dispatchAction({ type: 'TAKE_POT', targetId });
 
-        // 我收走底池
-        $('take-pot-btn').addEventListener('click', async () => {
-            if (!roomState || roomState.pot <= 0) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            const me = state.players.find(p => p.id === currentUser.uid);
-            if (!me) return;
-            const won = state.pot;
-            me.chips += won;
-            state.pot = 0;
-            addLog(state, `<span class="text-amber-400 font-bold">${me.name}</span> 收走了底池 <b>${won}</b> 籌碼`);
-            await saveRoomState(state);
-        });
+        $('deal-round-btn').addEventListener('click', () => dispatchAction({ type: 'DEAL_ROUND' }));
+        $('draw-one-all-btn').addEventListener('click', () => dispatchAction({ type: 'DRAW_ALL' }));
+        $('reveal-all-btn').addEventListener('click', () => dispatchAction({ type: 'REVEAL_ALL' }));
+        $('clear-table-btn').addEventListener('click', () => dispatchAction({ type: 'CLEAR_TABLE' }));
 
-        // 沙盒：手動調整特定玩家籌碼
-        window.adjustPlayerChips = async (playerId, delta) => {
-            if (!roomState) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            const p = state.players.find(x => x.id === playerId);
-            if (!p) return;
-            p.chips += delta;
-            addLog(state, `手動調整：${p.name} 籌碼 ${delta > 0 ? '+' + delta : delta} (現為 ${p.chips})`);
-            await saveRoomState(state);
-        };
-
-        window.givePotToPlayer = async (playerId) => {
-            if (!roomState || roomState.pot <= 0) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            const p = state.players.find(x => x.id === playerId);
-            if (!p) return;
-            const won = state.pot;
-            p.chips += won;
-            state.pot = 0;
-            addLog(state, `<span class="text-amber-400 font-bold">${p.name}</span> 贏得底池 <b>${won}</b> 籌碼`);
-            await saveRoomState(state);
-        };
-
-        // 沙盒流程控制按鈕
-        $('deal-round-btn').addEventListener('click', async () => {
-            if (!roomState) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            state.deck = createShuffledDeck(state.rules);
-            state.tableCards = [];
-            state.round = (state.round || 0) + 1;
-
-            const handSize = Math.max(1, Number(state.rules.initHand) || 4);
-            state.players.forEach(p => {
-                p.hand = [];
-                for (let i = 0; i < handSize; i++) {
-                    if (state.deck.length > 0) p.hand.push(state.deck.pop());
-                }
-            });
-
-            addLog(state, `--- 重新洗牌發牌 (每人 ${handSize} 張，範圍 ${state.rules.minNum}~${state.rules.maxNum}) ---`);
-            selectedCardId = null;
-            await saveRoomState(state);
-            showToast('已重新洗牌並發放手牌', 'success');
-        });
-
-        $('draw-one-all-btn').addEventListener('click', async () => {
-            if (!roomState) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            state.players.forEach(p => {
-                if (state.deck.length > 0) p.hand.push(state.deck.pop());
-            });
-            addLog(state, `全員各補 1 張牌 (剩餘牌庫: ${state.deck.length})`);
-            await saveRoomState(state);
-        });
-
-        $('reveal-all-btn').addEventListener('click', async () => {
-            if (!roomState || roomState.tableCards.length === 0) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            state.tableCards.forEach(tc => tc.faceUp = true);
-            const summary = state.tableCards.map(tc => `${tc.ownerName}:${tc.value}`).join('、');
-            addLog(state, `全部翻開！桌面牌面：[${summary}]`);
-            await saveRoomState(state);
-        });
-
-        $('clear-table-btn').addEventListener('click', async () => {
-            if (!roomState) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            state.tableCards = [];
-            addLog(state, `清空桌面出牌區`);
-            await saveRoomState(state);
-        });
-
-        $('next-turn-btn').addEventListener('click', async () => {
-            if (!roomState || roomState.players.length === 0) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            state.turnIndex = (state.turnIndex + 1) % state.players.length;
-            const nextPlayer = state.players[state.turnIndex];
-            addLog(state, `輪到 <b>${nextPlayer.name}</b> 的回合`);
-            await saveRoomState(state);
-        });
-
-        $('reset-chips-btn').addEventListener('click', () => {
-            showConfirmModal('重設籌碼', '確定要將所有玩家的籌碼重設為初始值，並清空底池嗎？', async () => {
-                const state = JSON.parse(JSON.stringify(roomState));
-                const initChips = Number(state.rules.initChips) || 20;
-                state.players.forEach(p => p.chips = initChips);
-                state.pot = 0;
-                addLog(state, `全員籌碼重設為 ${initChips}，底池歸零`);
-                await saveRoomState(state);
-            });
-        });
-
-        // -------------------------------------------------------------
-        // 6. 側邊欄：規則設定、Bot 模擬玩家、動作紀錄
-        // -------------------------------------------------------------
         $('toggle-rules-btn').addEventListener('click', () => {
             $('log-panel').classList.add('hidden');
             $('rules-panel').classList.toggle('hidden');
@@ -1057,93 +1034,36 @@
             $('log-panel').classList.toggle('hidden');
         });
         $('close-log-btn').addEventListener('click', () => $('log-panel').classList.add('hidden'));
+        $('clear-log-btn').addEventListener('click', () => dispatchAction({ type: 'CLEAR_LOGS' }));
 
-        $('clear-log-btn').addEventListener('click', async () => {
-            if (!roomState) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            state.logs = [];
-            await saveRoomState(state);
-        });
-
-        $('save-rules-btn').addEventListener('click', async () => {
-            if (!roomState) return;
+        $('save-rules-btn').addEventListener('click', () => {
             const minNum = parseInt($('rule-min-num').value, 10) || 1;
             const maxNum = parseInt($('rule-max-num').value, 10) || 10;
             if (maxNum <= minNum) {
                 showToast('最大數字必須大於最小數字', 'warn');
                 return;
             }
-            const state = JSON.parse(JSON.stringify(roomState));
-            state.rules = {
+            const rules = {
                 minNum,
                 maxNum,
                 copies: Math.max(1, parseInt($('rule-copies').value, 10) || 2),
-                initHand: Math.max(1, parseInt($('rule-init-hand').value, 10) || 4),
-                initChips: Math.max(1, parseInt($('rule-init-chips').value, 10) || 20),
-                mode: $('rule-mode-select').value,
+                initHand: Math.max(1, parseInt($('rule-init-hand').value, 10) || 5),
+                initChips: Math.max(1, parseInt($('rule-init-chips').value, 10) || 100),
                 useColors: $('rule-use-colors').checked
             };
-            addLog(state, `更新規則設定：數字 ${minNum}~${maxNum} (${state.rules.copies}副)、初始${state.rules.initHand}張/${state.rules.initChips}籌碼 [${state.rules.mode}]`);
-            await saveRoomState(state);
+            dispatchAction({ type: 'UPDATE_RULES', rules });
             showToast('規則設定已同步', 'success');
         });
 
-        // 新增模擬玩家 (Bot)
-        $('add-bot-btn').addEventListener('click', async () => {
-            if (!roomState) return;
-            if (roomState.players.length >= 6) {
-                showToast('已達人數上限 (6 人)', 'warn');
-                return;
-            }
-            const state = JSON.parse(JSON.stringify(roomState));
-            const botNum = state.players.filter(p => p.isBot).length + 1;
-            const bot = {
-                id: 'bot_' + Date.now(),
-                name: `模擬玩家 ${botNum}`,
-                chips: Number(state.rules.initChips) || 20,
-                hand: [],
-                isBot: true,
-                status: '待命中'
-            };
-            state.players.push(bot);
-            addLog(state, `新增了 <span class="text-indigo-300 font-bold">${bot.name}</span>`);
-            await saveRoomState(state);
-        });
-
-        // 讓 Bot 隨機出牌與下注
-        $('bot-auto-play-btn').addEventListener('click', async () => {
-            if (!roomState) return;
-            const state = JSON.parse(JSON.stringify(roomState));
-            const bots = state.players.filter(p => p.isBot);
-            if (bots.length === 0) {
-                showToast('目前沒有模擬玩家，請先新增 Bot', 'warn');
-                return;
-            }
-            bots.forEach(bot => {
-                if (bot.hand && bot.hand.length > 0) {
-                    const randIdx = Math.floor(Math.random() * bot.hand.length);
-                    const [card] = bot.hand.splice(randIdx, 1);
-                    const faceUp = Math.random() > 0.4;
-                    state.tableCards.push({
-                        cardId: card.id,
-                        value: card.value,
-                        suitIdx: card.suitIdx,
-                        ownerId: bot.id,
-                        ownerName: bot.name,
-                        faceUp: faceUp
-                    });
-                    addLog(state, `${bot.name} ${faceUp ? `明牌打出 <b>${card.value}</b>` : '打出一張蓋牌'}`);
-                }
-                const bet = Math.floor(Math.random() * 3) + 1;
-                bot.chips -= bet;
-                state.pot += bet;
+        $('reset-chips-btn').addEventListener('click', () => {
+            showConfirmModal('重設籌碼', '確定要將所有玩家的籌碼重設為初始值，並清空底池嗎？', () => {
+                dispatchAction({ type: 'RESET_CHIPS' });
             });
-            addLog(state, `所有模擬玩家已完成隨機出牌與下注`);
-            await saveRoomState(state);
         });
 
-        // 啟動應用程式
-        initApp();
+        $('add-bot-btn').addEventListener('click', () => dispatchAction({ type: 'ADD_BOT' }));
+        $('remove-bots-btn').addEventListener('click', () => dispatchAction({ type: 'REMOVE_BOTS' }));
+        $('bot-auto-play-btn').addEventListener('click', () => dispatchAction({ type: 'BOT_AUTO_PLAY' }));
     </script>
 </body>
 </html>
