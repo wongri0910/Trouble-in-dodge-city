@@ -193,7 +193,7 @@
     box-shadow: 0 0 12px rgba(217,160,67,0.4);
   }
   .p-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-  .p-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 5px; }
+  .p-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .p-tokens {
     background: #3b2d25;
     color: var(--gold-light);
@@ -279,7 +279,7 @@
   }
   .panel h3 { font-size: 14px; color: var(--gold-light); border-bottom: 1px solid #3f3026; padding-bottom: 6px; }
   #log-box {
-    max-height: 320px;
+    max-height: 360px;
     overflow-y: auto;
     font-size: 12px;
     line-height: 1.5;
@@ -351,6 +351,20 @@
   .rule-field { display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-muted); }
   .chip-btns { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip-btns button.suggested { outline: 2px solid var(--gold-light); }
+  .rank-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(0,0,0,0.32);
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid #4a392e;
+    font-size: 14px;
+  }
+  .rank-row.winner {
+    border-color: var(--gold);
+    background: rgba(217,160,67,0.18);
+  }
 </style>
 </head>
 <body>
@@ -371,7 +385,7 @@
 <!-- LOBBY -->
 <div id="lobby">
   <h2>建立或加入測試房間</h2>
-  <p>使用 <b>PeerJS P2P 免設定連線</b>（無需 Firebase 或金鑰），或直接開啟單機／Bot 測試模式。預設為 25 張牌組（1–5 號各 5 張）、開局每人 3 張隱藏手牌、中央籌碼池 = 人數 × 10。</p>
+  <p>使用 <b>PeerJS P2P 免設定連線</b>（無需 Firebase 或金鑰），或直接開啟單機／Bot 測試模式。預設為 25 張牌組（1–5 號各 5 張）、開局每人 3 張隱藏手牌、中央籌碼池 = 人數 × 10。<b>當中央籌碼歸 0 時遊戲結束，由籌碼最多者獲勝。</b></p>
   <div class="lobby-row">
     <input id="input-name" type="text" placeholder="輸入你的暱稱（例：警長）" value="玩家1">
   </div>
@@ -396,7 +410,7 @@
         <div class="pile-box">
           <div>
             <div class="pile-num" id="central-tokens">0</div>
-            <div class="pile-label">中央籌碼池</div>
+            <div class="pile-label">中央籌碼池（歸 0 結束）</div>
           </div>
         </div>
         <div class="pile-box">
@@ -424,6 +438,7 @@
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn-info" id="btn-bot-act" onclick="triggerBotTurn()" style="display:none;">🤖 讓 Bot 執行回合</button>
           <button class="btn-gold" id="btn-end-round" onclick="openEndRoundModal()" style="display:none;">🧹 結束本輪／清理桌面</button>
+          <button class="btn-green" id="btn-show-gameover" onclick="openGameOverModal()" style="display:none;">🏆 查看結算排名</button>
         </div>
       </div>
 
@@ -455,7 +470,7 @@
 
 <!-- MODAL: RULES EDITOR -->
 <div class="modal-backdrop" id="modal-rules">
-  <div class="modal" style="max-width:740px;">
+  <div class="modal" style="max-width:760px;">
     <h3>⚙️ 自訂卡牌效果與 Bot 規則 (1–5 號牌)</h3>
     <p style="font-size:12px; color:var(--text-muted);">
       出牌時「從中央拿取籌碼」會<b>自動執行不跳窗</b>；有設定「偷取玩家籌碼」或「破壞對方牌」才會跳出精簡視窗。若偷取條件設為「場上有特定數字牌」，出牌後會自動額外顯示完整選項。
@@ -511,9 +526,9 @@
 <!-- MODAL: END OF ROUND CLEANUP -->
 <div class="modal-backdrop" id="modal-end-round">
   <div class="modal">
-    <h3>🧹 一輪結束：清理桌面牌</h3>
+    <h3>🧹 一輪結束：清理桌面與管理保留牌</h3>
     <p style="font-size:12px; color:var(--text-muted);">
-      一般牌將統一進入棄牌堆；標記為「可保留」（預設 <b>2 號酒館</b>）的牌可自行選擇保留在場上（保留 N 張，下回合可多抽 N 張、多出 N 張）或放入棄牌堆。
+      一般牌將統一進入棄牌堆；標記為「可保留」（預設 <b>2 號酒館</b>）的牌，<b>無論是本輪新打出或先前已保留在場上</b>，每一輪都可以重新決定要繼續留在場上或棄掉。若有設定「最大發動／留存次數」，達上限後將自動強制棄牌。
     </p>
     <div id="end-round-choices" style="display:flex; flex-direction:column; gap:8px;"></div>
     <div style="display:flex; justify-content:flex-end; gap:8px;">
@@ -534,27 +549,43 @@
   </div>
 </div>
 
+<!-- MODAL: GAME OVER -->
+<div class="modal-backdrop" id="modal-gameover">
+  <div class="modal">
+    <h3>🏆 遊戲結束：中央籌碼已歸 0！</h3>
+    <p id="gameover-winner-text" style="font-size:15px; color:var(--gold-light); font-weight:700;"></p>
+    <div id="gameover-ranking" style="display:flex; flex-direction:column; gap:8px;"></div>
+    <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:6px;">
+      <button class="btn-dark" onclick="closeModal('modal-gameover')">關閉並查看桌面</button>
+      <button class="btn-gold" id="btn-restart-from-modal" onclick="closeModal('modal-gameover'); startGame();" style="display:none;">🎲 再玩一局</button>
+    </div>
+  </div>
+</div>
+
 <script>
 // ================= DEFAULT RULES & STATE =================
 const DEFAULT_RULES = {
-  1: { name: '1 號卡', centralLoot: 1, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false },
-  2: { name: '酒館', centralLoot: 0, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: true },
-  3: { name: '3 號卡', centralLoot: 2, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false },
-  4: { name: '4 號卡', centralLoot: 0, stealAmount: 2, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false },
-  5: { name: '5 號卡', centralLoot: 1, stealAmount: 1, stealCond: 'has_card', condCard: 2, destroyMode: 'specific', keepable: false },
+  1: { name: '1 號卡', centralLoot: 1, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false, maxKeepRounds: 0 },
+  2: { name: '酒館', centralLoot: 0, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: true, maxKeepRounds: 0 },
+  3: { name: '3 號卡', centralLoot: 2, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false, maxKeepRounds: 0 },
+  4: { name: '4 號卡', centralLoot: 0, stealAmount: 2, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false, maxKeepRounds: 0 },
+  5: { name: '5 號卡', centralLoot: 1, stealAmount: 1, stealCond: 'has_card', condCard: 2, destroyMode: 'specific', keepable: false, maxKeepRounds: 0 },
 };
 
 let state = {
   started: false,
+  gameOver: false,
+  winners: [],
   round: 1,
   centralTokens: 0,
   deck: [],
   discard: [],
-  players: [], // {id, name, isBot, tokens, hand:[], played:[], kept:[], drawnThisTurn:0, playedThisTurn:0, drawQuota:1, playQuota:1, doneRound:false}
+  // kept cards are objects: { num: number, keptRounds: number } (compat helper handles plain numbers too)
+  players: [],
   turnIndex: 0,
   rules: JSON.parse(JSON.stringify(DEFAULT_RULES)),
   logs: [],
-  pendingKeepChoices: {} // key `${pid}_${idx}` -> boolean keep
+  pendingKeepChoices: {}
 };
 
 let myId = 'host_' + Math.random().toString(36).slice(2, 7);
@@ -563,9 +594,15 @@ let isOffline = false;
 let peer = null;
 let conns = [];
 let hostConn = null;
-
-// Active resolve modal context
 let resolveCtx = null;
+let lastGameOverShown = false;
+
+function keptNum(item) {
+  return typeof item === 'object' && item !== null ? item.num : item;
+}
+function keptRoundsOf(item) {
+  return typeof item === 'object' && item !== null ? (item.keptRounds || 0) : 0;
+}
 
 // ================= NETWORKING (PeerJS) =================
 function setLobbyStatus(msg) {
@@ -584,6 +621,7 @@ function showGameUI(modeText, roomCode) {
   if (isHost || isOffline) {
     document.getElementById('btn-add-bot').style.display = 'inline-block';
     document.getElementById('btn-start-game').style.display = 'inline-block';
+    document.getElementById('btn-restart-from-modal').style.display = 'inline-block';
   }
 }
 
@@ -713,7 +751,7 @@ function handleHostReceive(conn, msg) {
 // ================= GAME LOGIC =================
 function addLog(text, cls = '') {
   state.logs.unshift({ text, cls, t: new Date().toLocaleTimeString('zh-Hant', { hour12: false }) });
-  if (state.logs.length > 60) state.logs.pop();
+  if (state.logs.length > 80) state.logs.pop();
 }
 
 function buildDeck() {
@@ -743,6 +781,18 @@ function drawOneFromDeck() {
   return state.deck.pop();
 }
 
+function checkGameOver() {
+  if (state.started && !state.gameOver && state.centralTokens <= 0) {
+    state.centralTokens = 0;
+    state.gameOver = true;
+    const maxTokens = Math.max(...state.players.map(p => p.tokens));
+    state.winners = state.players.filter(p => p.tokens === maxTokens).map(p => p.name);
+    addLog(`🏆 中央籌碼已歸 0，遊戲結束！獲勝者：${state.winners.join('、')}（${maxTokens} 籌碼）`, 'gold');
+    return true;
+  }
+  return false;
+}
+
 function addBot() {
   if (!isHost) return;
   const botNum = state.players.filter(p => p.isBot).length + 1;
@@ -763,6 +813,9 @@ function startGame() {
     addBot();
   }
   state.started = true;
+  state.gameOver = false;
+  state.winners = [];
+  lastGameOverShown = false;
   state.round = 1;
   state.deck = buildDeck();
   state.discard = [];
@@ -795,6 +848,7 @@ function calcQuotas(p) {
 }
 
 function hostDoDraw(playerId) {
+  if (state.gameOver) return;
   const p = state.players[state.turnIndex];
   if (!p || p.id !== playerId || p.drawnThisTurn >= p.drawQuota) return;
   const c = drawOneFromDeck();
@@ -807,6 +861,7 @@ function hostDoDraw(playerId) {
 }
 
 function hostDoCentral(playerId, amount) {
+  if (state.gameOver) return;
   const p = state.players.find(x => x.id === playerId);
   if (!p) return;
   const take = Math.max(0, Math.min(amount, state.centralTokens));
@@ -814,11 +869,13 @@ function hostDoCentral(playerId, amount) {
     state.centralTokens -= take;
     p.tokens += take;
     addLog(`${p.name} 從中央拿取了 ${take} 個籌碼`, 'gold');
+    checkGameOver();
   }
   broadcastState();
 }
 
 function hostDoSteal(fromId, toId, amount) {
+  if (state.gameOver) return;
   const thief = state.players.find(x => x.id === fromId);
   const victim = state.players.find(x => x.id === toId);
   if (!thief || !victim || fromId === toId) return;
@@ -830,18 +887,21 @@ function hostDoSteal(fromId, toId, amount) {
 }
 
 function hostDoDestroy(actorId, targetId, zone, idx) {
+  if (state.gameOver) return;
   const actor = state.players.find(x => x.id === actorId);
   const target = state.players.find(x => x.id === targetId);
   if (!actor || !target) return;
   const arr = zone === 'kept' ? target.kept : target.played;
   if (idx < 0 || idx >= arr.length) return;
-  const removed = arr.splice(idx, 1)[0];
-  state.discard.push(removed);
-  addLog(`${actor.name} 破壞了 ${target.name} ${zone === 'kept' ? '保留牌區' : '本輪出牌區'} 的 [${removed}號牌]！`, 'warn');
+  const raw = arr.splice(idx, 1)[0];
+  const cardNum = keptNum(raw);
+  state.discard.push(cardNum);
+  addLog(`${actor.name} 破壞了 ${target.name} ${zone === 'kept' ? '保留牌區' : '本輪出牌區'} 的 [${cardNum}號牌]！`, 'warn');
   broadcastState();
 }
 
 function hostDoPlayCard(playerId, handIndex) {
+  if (state.gameOver) return;
   const p = state.players[state.turnIndex];
   if (!p || p.id !== playerId || handIndex < 0 || handIndex >= p.hand.length) return;
   if (p.playedThisTurn >= p.playQuota) return;
@@ -850,19 +910,20 @@ function hostDoPlayCard(playerId, handIndex) {
   p.playedThisTurn++;
   const r = state.rules[card];
   addLog(`${p.name} 打出了 [${card}號 ${r.name}]`);
-  // Auto-execute central loot from rules!
   if (r.centralLoot > 0) {
     const take = Math.min(r.centralLoot, state.centralTokens);
     if (take > 0) {
       state.centralTokens -= take;
       p.tokens += take;
       addLog(`↳ 自動結算：${p.name} 從中央拿取了 ${take} 個籌碼`, 'gold');
+      checkGameOver();
     }
   }
   broadcastState();
 }
 
 function hostDoEndTurn(playerId) {
+  if (state.gameOver) return;
   const p = state.players[state.turnIndex];
   if (!p || p.id !== playerId) return;
   p.doneRound = true;
@@ -885,19 +946,43 @@ function hostDoEndTurn(playerId) {
 }
 
 function hostDoEndRound(keepChoices) {
+  if (state.gameOver) return;
   state.players.forEach(p => {
-    const remainingPlayed = [];
+    // 1. Existing kept cards: re-evaluate every round!
+    const nextKept = [];
+    p.kept.forEach((item, idx) => {
+      const c = keptNum(item);
+      const used = keptRoundsOf(item) + 1; // this round just finished
+      const r = state.rules[c];
+      const maxR = r && r.maxKeepRounds ? r.maxKeepRounds : 0;
+      const key = `kept_${p.id}_${idx}`;
+      if (maxR > 0 && used >= maxR) {
+        state.discard.push(c);
+        addLog(`${p.name} 的 [${c}號 ${r?.name || ''}] 已達發動次數上限（${maxR} 輪），自動放入棄牌堆`, 'warn');
+      } else if (r && r.keepable && keepChoices[key]) {
+        nextKept.push({ num: c, keptRounds: used });
+        addLog(`${p.name} 選擇繼續保留 [${c}號 ${r.name}]（已留存 ${used}${maxR > 0 ? '/' + maxR : ''} 輪）`, 'gold');
+      } else {
+        state.discard.push(c);
+        addLog(`${p.name} 將 [${c}號 ${r?.name || ''}] 移入棄牌堆`);
+      }
+    });
+
+    // 2. Newly played cards this round
     p.played.forEach((c, idx) => {
       const r = state.rules[c];
-      const key = `${p.id}_${idx}`;
+      const maxR = r && r.maxKeepRounds ? r.maxKeepRounds : 0;
+      const key = `played_${p.id}_${idx}`;
       if (r && r.keepable && keepChoices[key]) {
-        p.kept.push(c);
-        addLog(`${p.name} 選擇保留 [${c}號 ${r.name}] 在場上`, 'gold');
+        nextKept.push({ num: c, keptRounds: 0 });
+        addLog(`${p.name} 選擇保留新打出的 [${c}號 ${r.name}] 在場上${maxR > 0 ? `（上限 ${maxR} 輪）` : ''}`, 'gold');
       } else {
         state.discard.push(c);
       }
     });
-    p.played = remainingPlayed;
+
+    p.kept = nextKept;
+    p.played = [];
     p.doneRound = false;
     p.drawnThisTurn = 0;
     p.playedThisTurn = 0;
@@ -911,7 +996,7 @@ function hostDoEndRound(keepChoices) {
 
 // ================= BOT AI =================
 function triggerBotTurn() {
-  if (!isHost) return;
+  if (!isHost || state.gameOver) return;
   const bot = state.players[state.turnIndex];
   if (!bot || !bot.isBot || bot.doneRound) return;
   calcQuotas(bot);
@@ -923,8 +1008,7 @@ function triggerBotTurn() {
   }
   addLog(`[Bot] ${bot.name} 抽了 ${bot.drawnThisTurn} 張牌`, 'bot');
 
-  while (bot.playedThisTurn < bot.playQuota && bot.hand.length > 0) {
-    // Score each card in hand based on custom rules
+  while (bot.playedThisTurn < bot.playQuota && bot.hand.length > 0 && !state.gameOver) {
     let bestIdx = 0;
     let bestScore = -1;
     bot.hand.forEach((cardNum, idx) => {
@@ -932,7 +1016,10 @@ function triggerBotTurn() {
       let score = r.centralLoot || 0;
       if (r.keepable) score += 2.5;
       if (r.stealAmount > 0) {
-        const hasValidTarget = state.players.some(o => o.id !== bot.id && o.tokens > 0 && (r.stealCond !== 'has_card' || o.kept.includes(r.condCard) || o.played.includes(r.condCard)));
+        const hasValidTarget = state.players.some(o =>
+          o.id !== bot.id && o.tokens > 0 &&
+          (r.stealCond !== 'has_card' || o.kept.some(k => keptNum(k) === r.condCard) || o.played.includes(r.condCard))
+        );
         if (hasValidTarget) score += r.stealAmount;
       }
       if (r.destroyMode !== 'none') {
@@ -954,12 +1041,13 @@ function triggerBotTurn() {
         state.centralTokens -= take;
         bot.tokens += take;
         addLog(`↳ [Bot] 從中央拿取 ${take} 個籌碼`, 'bot');
+        if (checkGameOver()) { broadcastState(); return; }
       }
     }
     if (r.stealAmount > 0) {
       let candidates = state.players.filter(o => o.id !== bot.id && o.tokens > 0);
       if (r.stealCond === 'has_card') {
-        candidates = candidates.filter(o => o.kept.includes(r.condCard) || o.played.includes(r.condCard));
+        candidates = candidates.filter(o => o.kept.some(k => keptNum(k) === r.condCard) || o.played.includes(r.condCard));
       }
       if (candidates.length > 0) {
         candidates.sort((a, b) => b.tokens - a.tokens);
@@ -975,17 +1063,18 @@ function triggerBotTurn() {
       if (targets.length > 0) {
         const t = targets[0];
         if (r.destroyMode === 'specific') {
-          const kIdx = t.kept.indexOf(r.condCard);
+          const kIdx = t.kept.findIndex(k => keptNum(k) === r.condCard);
           if (kIdx !== -1) {
-            state.discard.push(t.kept.splice(kIdx, 1)[0]);
-            addLog(`↳ [Bot] 破壞了 ${t.name} 保留牌區的 [${r.condCard}號牌]`, 'bot');
+            const rem = keptNum(t.kept.splice(kIdx, 1)[0]);
+            state.discard.push(rem);
+            addLog(`↳ [Bot] 破壞了 ${t.name} 保留牌區的 [${rem}號牌]`, 'bot');
           } else if (t.kept.length > 0) {
-            const rem = t.kept.pop();
+            const rem = keptNum(t.kept.pop());
             state.discard.push(rem);
             addLog(`↳ [Bot] 破壞了 ${t.name} 保留牌區的 [${rem}號牌]`, 'bot');
           }
         } else if (t.kept.length > 0) {
-          const rem = t.kept.pop();
+          const rem = keptNum(t.kept.pop());
           state.discard.push(rem);
           addLog(`↳ [Bot] 破壞了 ${t.name} 保留牌區的 [${rem}號牌]`, 'bot');
         }
@@ -1001,6 +1090,7 @@ function actionDraw() {
 }
 
 function actionPlayCard(handIndex) {
+  if (state.gameOver) return;
   const me = state.players.find(p => p.id === myId);
   if (!me || state.players[state.turnIndex]?.id !== myId) return;
   if (me.drawnThisTurn < me.drawQuota) {
@@ -1015,14 +1105,9 @@ function actionPlayCard(handIndex) {
   const r = state.rules[card];
   sendToHost({ type: 'playCard', playerId: myId, handIndex });
 
-  // Streamlined popup logic per user requirement:
-  // - Central loot is auto-executed on host, NO popup needed!
-  // - If NO steal AND NO destroy -> zero popup!
-  // - If steal/destroy exists AND stealCond !== 'has_card' -> compact popup (steal/destroy only)
-  // - If stealCond === 'has_card' -> full fallback popup (includes central 1-5)
   const needsSteal = r.stealAmount > 0;
   const needsDestroy = r.destroyMode !== 'none';
-  if (needsSteal || needsDestroy) {
+  if (!state.gameOver && (needsSteal || needsDestroy)) {
     const isDynamic = r.stealCond === 'has_card';
     openResolveModal(card, r, isDynamic);
   }
@@ -1045,6 +1130,21 @@ function openDiscardModal() {
   document.getElementById('modal-discard').classList.add('open');
 }
 
+function openGameOverModal() {
+  const ranking = state.players.slice().sort((a, b) => b.tokens - a.tokens);
+  const maxTokens = ranking[0]?.tokens || 0;
+  document.getElementById('gameover-winner-text').textContent =
+    `🎉 獲勝者：${state.winners.join('、')}（共 ${maxTokens} 籌碼）`;
+  document.getElementById('gameover-ranking').innerHTML = ranking.map((p, idx) => {
+    const isWin = p.tokens === maxTokens;
+    return `<div class="rank-row ${isWin ? 'winner' : ''}">
+      <span><strong>#${idx + 1}</strong> ${p.name} ${p.isBot ? '<span class="badge">Bot</span>' : ''} ${isWin ? '👑' : ''}</span>
+      <span style="color:var(--gold-light); font-weight:800;">🪙 ${p.tokens}</span>
+    </div>`;
+  }).join('');
+  document.getElementById('modal-gameover').classList.add('open');
+}
+
 function openRulesModal() {
   const body = document.getElementById('rules-editor-body');
   body.innerHTML = '';
@@ -1052,9 +1152,9 @@ function openRulesModal() {
     const r = state.rules[n];
     body.innerHTML += `
       <div class="rule-card-row">
-        <div style="display:flex;align-items:center;gap:8px;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <strong style="color:var(--gold-light);font-size:15px;">[${n} 號牌]</strong>
-          <input id="r-name-${n}" type="text" value="${r.name}" placeholder="卡牌名稱" style="width:120px;">
+          <input id="r-name-${n}" type="text" value="${r.name}" placeholder="卡牌名稱" style="width:110px;">
           <label style="font-size:12px;display:flex;align-items:center;gap:4px;margin-left:auto;">
             <input id="r-keep-${n}" type="checkbox" ${r.keepable ? 'checked' : ''}> 可保留（下回合 +1 抽/+1 出）
           </label>
@@ -1088,6 +1188,10 @@ function openRulesModal() {
               <option value="specific" ${r.destroyMode === 'specific' ? 'selected' : ''}>優先特定數字牌</option>
             </select>
           </div>
+          <div class="rule-field">
+            <label>保留/發動上限輪數 (0=無限制)</label>
+            <input id="r-maxkeep-${n}" type="number" min="0" max="20" value="${r.maxKeepRounds || 0}">
+          </div>
         </div>
       </div>`;
   }
@@ -1104,7 +1208,8 @@ function saveRules() {
       stealAmount: Math.max(0, Math.min(5, parseInt(document.getElementById(`r-steal-${n}`).value) || 0)),
       stealCond: document.getElementById(`r-cond-${n}`).value,
       condCard: Math.max(1, Math.min(5, parseInt(document.getElementById(`r-condcard-${n}`).value) || 2)),
-      destroyMode: document.getElementById(`r-destroy-${n}`).value
+      destroyMode: document.getElementById(`r-destroy-${n}`).value,
+      maxKeepRounds: Math.max(0, Math.min(20, parseInt(document.getElementById(`r-maxkeep-${n}`).value) || 0))
     };
   }
   sendToHost({ type: 'saveRules', rules: next });
@@ -1120,7 +1225,6 @@ function openResolveModal(cardNum, r, isFullFallback) {
     ? `已自動從中央拿取 ${r.centralLoot} 個籌碼。`
     : '';
 
-  // Central section: only shown in full fallback mode
   const secCentral = document.getElementById('sec-central');
   secCentral.style.display = isFullFallback ? 'flex' : 'none';
   if (isFullFallback) {
@@ -1130,7 +1234,6 @@ function openResolveModal(cardNum, r, isFullFallback) {
     ).join('');
   }
 
-  // Steal section
   const secSteal = document.getElementById('sec-steal');
   const showSteal = r.stealAmount > 0 || isFullFallback;
   secSteal.style.display = showSteal ? 'flex' : 'none';
@@ -1145,7 +1248,6 @@ function openResolveModal(cardNum, r, isFullFallback) {
       : '從指定玩家身上奪取籌碼';
   }
 
-  // Destroy section
   const secDestroy = document.getElementById('sec-destroy');
   const showDestroy = r.destroyMode !== 'none' || isFullFallback;
   secDestroy.style.display = showDestroy ? 'flex' : 'none';
@@ -1183,7 +1285,8 @@ function refreshDestroyCards() {
   const el = document.getElementById('destroy-card-list');
   if (!t) { el.innerHTML = ''; return; }
   const items = [];
-  t.kept.forEach((c, idx) => {
+  t.kept.forEach((item, idx) => {
+    const c = keptNum(item);
     items.push(`<button class="btn-danger" style="font-size:11px;padding:4px 8px;" onclick="execResolveDestroy('${t.id}','kept',${idx},${c})">破壞保留區 [${c}號]</button>`);
   });
   t.played.forEach((c, idx) => {
@@ -1208,15 +1311,44 @@ function openEndRoundModal() {
   const body = document.getElementById('end-round-choices');
   state.pendingKeepChoices = {};
   const lines = [];
+
   state.players.forEach(p => {
+    // Existing kept cards: ask every round!
+    p.kept.forEach((item, idx) => {
+      const c = keptNum(item);
+      const used = keptRoundsOf(item) + 1;
+      const r = state.rules[c];
+      const maxR = r && r.maxKeepRounds ? r.maxKeepRounds : 0;
+      const key = `kept_${p.id}_${idx}`;
+      if (maxR > 0 && used >= maxR) {
+        state.pendingKeepChoices[key] = false;
+        lines.push(`
+          <div style="display:flex;justify-content:space-between;align-items:center;background:rgba(217,83,79,0.2);border:1px solid var(--danger);padding:8px 10px;border-radius:6px;">
+            <span><strong>${p.name}</strong> 場上的 [${c}號 ${r?.name || ''}]（已達上限 ${used}/${maxR} 輪）</span>
+            <span style="font-size:12px;color:#ffb3b0;font-weight:700;">將自動棄牌</span>
+          </div>`);
+      } else {
+        state.pendingKeepChoices[key] = true;
+        lines.push(`
+          <div style="display:flex;justify-content:space-between;align-items:center;background:rgba(46,125,50,0.18);border:1px solid #2e7d32;padding:8px 10px;border-radius:6px;">
+            <span><strong>${p.name}</strong> 場上的 [${c}號 ${r?.name || ''}]（已留存 ${used}${maxR > 0 ? '/' + maxR : ''} 輪）</span>
+            <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
+              <input type="checkbox" checked onchange="state.pendingKeepChoices['${key}']=this.checked"> 繼續保留在場上
+            </label>
+          </div>`);
+      }
+    });
+
+    // Newly played keepable cards
     p.played.forEach((c, idx) => {
       const r = state.rules[c];
       if (r && r.keepable) {
-        const key = `${p.id}_${idx}`;
-        state.pendingKeepChoices[key] = true; // default keep tavern
+        const maxR = r.maxKeepRounds || 0;
+        const key = `played_${p.id}_${idx}`;
+        state.pendingKeepChoices[key] = true;
         lines.push(`
           <div style="display:flex;justify-content:space-between;align-items:center;background:rgba(0,0,0,0.3);padding:8px 10px;border-radius:6px;">
-            <span><strong>${p.name}</strong> 打出的 [${c}號 ${r.name}]</span>
+            <span><strong>${p.name}</strong> 本輪打出的 [${c}號 ${r.name}]${maxR > 0 ? `（上限 ${maxR} 輪）` : ''}</span>
             <label style="font-size:12px;display:flex;align-items:center;gap:6px;">
               <input type="checkbox" checked onchange="state.pendingKeepChoices['${key}']=this.checked"> 留在場上（不棄牌）
             </label>
@@ -1224,6 +1356,7 @@ function openEndRoundModal() {
       }
     });
   });
+
   body.innerHTML = lines.length
     ? lines.join('')
     : '<p style="font-size:12px;color:var(--text-muted);">本輪沒有需要決定保留的特殊牌，按確認後全部牌將移入棄牌堆。</p>';
@@ -1243,9 +1376,11 @@ function render() {
   document.getElementById('round-num').textContent = state.round;
 
   const activePlayer = state.players[state.turnIndex];
-  const allDone = state.started && state.players.length > 0 && state.players.every(p => p.doneRound);
+  const allDone = state.started && !state.gameOver && state.players.length > 0 && state.players.every(p => p.doneRound);
   const turnStatus = document.getElementById('turn-status');
-  if (!state.started) {
+  if (state.gameOver) {
+    turnStatus.textContent = `🏆 遊戲結束！獲勝者：${state.winners.join('、')}`;
+  } else if (!state.started) {
     turnStatus.textContent = '等待房主按下「開始 / 重置牌局」…';
   } else if (allDone) {
     turnStatus.textContent = '✅ 全員本輪皆已完成出牌！請清理桌面進入下一輪。';
@@ -1253,19 +1388,32 @@ function render() {
     turnStatus.textContent = `目前回合：${activePlayer.name}（抽 ${activePlayer.drawnThisTurn}/${activePlayer.drawQuota} ｜ 出 ${activePlayer.playedThisTurn}/${activePlayer.playQuota}）`;
   }
 
-  document.getElementById('btn-bot-act').style.display = (isHost && state.started && !allDone && activePlayer?.isBot) ? 'inline-block' : 'none';
-  document.getElementById('btn-end-round').style.display = (isHost && allDone) ? 'inline-block' : 'none';
+  document.getElementById('btn-bot-act').style.display = (isHost && state.started && !state.gameOver && !allDone && activePlayer?.isBot) ? 'inline-block' : 'none';
+  document.getElementById('btn-end-round').style.display = (isHost && !state.gameOver && allDone) ? 'inline-block' : 'none';
+  document.getElementById('btn-show-gameover').style.display = state.gameOver ? 'inline-block' : 'none';
 
-  // Players grid
+  // Auto-open game over modal once when game ends
+  if (state.gameOver && !lastGameOverShown) {
+    lastGameOverShown = true;
+    openGameOverModal();
+  }
+
   const pg = document.getElementById('players-grid');
   pg.innerHTML = state.players.map((p, idx) => {
-    const isAct = state.started && !allDone && idx === state.turnIndex;
+    const isAct = state.started && !state.gameOver && !allDone && idx === state.turnIndex;
     const isMe = p.id === myId;
     const handHtml = isMe
       ? `<span style="font-size:11px;color:var(--gold-light);">手牌 ${p.hand.length} 張（見下方）</span>`
       : p.hand.map(() => `<div class="game-card back">?</div>`).join('');
     const keptHtml = p.kept.length
-      ? p.kept.map(c => `<div class="game-card keep-tag"><span class="c-num">${c}</span><span class="c-name">${state.rules[c]?.name || ''}</span></div>`).join('')
+      ? p.kept.map(item => {
+          const c = keptNum(item);
+          const used = keptRoundsOf(item);
+          const r = state.rules[c];
+          const maxR = r && r.maxKeepRounds ? r.maxKeepRounds : 0;
+          const badge = maxR > 0 ? `${used}/${maxR}輪` : `${used}輪`;
+          return `<div class="game-card keep-tag"><span class="c-num">${c}</span><span class="c-name">${r?.name || ''}</span><span style="font-size:9px;color:#2e7d32;">${badge}</span></div>`;
+        }).join('')
       : '<span style="font-size:11px;color:var(--text-muted);">無</span>';
     const playedHtml = p.played.length
       ? p.played.map(c => `<div class="game-card"><span class="c-num">${c}</span><span class="c-name">${state.rules[c]?.name || ''}</span></div>`).join('')
@@ -1273,7 +1421,7 @@ function render() {
     return `
       <div class="player-card ${isAct ? 'active' : ''}">
         <div class="p-head">
-          <div class="p-name">${p.name} ${p.isBot ? '<span class="badge">Bot</span>' : ''} ${p.doneRound ? '<span class="badge" style="background:#2e7d32;color:#fff;">已完成</span>' : ''}</div>
+          <div class="p-name">${p.name} ${p.isBot ? '<span class="badge">Bot</span>' : ''} ${p.doneRound && !state.gameOver ? '<span class="badge" style="background:#2e7d32;color:#fff;">已完成</span>' : ''}</div>
           <div class="p-tokens">🪙 ${p.tokens}</div>
         </div>
         <div class="p-zone-title">隱藏手牌</div>
@@ -1285,9 +1433,8 @@ function render() {
       </div>`;
   }).join('');
 
-  // My hand
   const me = state.players.find(p => p.id === myId);
-  const myTurn = state.started && !allDone && activePlayer?.id === myId;
+  const myTurn = state.started && !state.gameOver && !allDone && activePlayer?.id === myId;
   document.getElementById('btn-draw').disabled = !(myTurn && me && me.drawnThisTurn < me.drawQuota);
   document.getElementById('btn-end-turn').disabled = !(myTurn && me && me.playedThisTurn >= me.playQuota);
   document.getElementById('my-turn-counters').textContent = me
@@ -1303,7 +1450,7 @@ function render() {
       if (r.centralLoot > 0) tags.push(`中央+${r.centralLoot}`);
       if (r.stealAmount > 0) tags.push(`偷${r.stealAmount}`);
       if (r.destroyMode !== 'none') tags.push('破壞');
-      if (r.keepable) tags.push('可保留');
+      if (r.keepable) tags.push(r.maxKeepRounds > 0 ? `保留(${r.maxKeepRounds}輪)` : '可保留');
       return `<button class="game-card hand-btn ${r.keepable ? 'keep-tag' : ''}" ${myTurn ? '' : 'disabled'} onclick="actionPlayCard(${idx})">
         <span class="c-num">${c}</span>
         <span class="c-name">${r.name}</span>
@@ -1312,7 +1459,6 @@ function render() {
     }).join('');
   }
 
-  // Logs
   document.getElementById('log-box').innerHTML = state.logs.map(l =>
     `<div class="log-item ${l.cls}"><span style="color:#8f7f70;">[${l.t}]</span> ${l.text}</div>`
   ).join('');
