@@ -498,10 +498,22 @@
     <!-- Steal from player -->
     <div class="modal-section" id="sec-steal">
       <h4 id="sec-steal-title">從指定玩家身上奪取籌碼</h4>
+      <div id="steal-calc-hint" style="font-size:12px; color:var(--gold-light);"></div>
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-        <select id="steal-target"></select>
+        <select id="steal-target" onchange="updateStealCalcHint()"></select>
         <input id="steal-amount" type="number" min="0" max="50" value="1" style="width:80px;">
         <button class="btn-gold" onclick="execResolveSteal()">奪取籌碼</button>
+      </div>
+    </div>
+
+    <!-- Trade (reverse steal) -->
+    <div class="modal-section" id="sec-trade" style="display:none;">
+      <h4 id="sec-trade-title">交易（反向奪取）：支付籌碼以額外發動另一張牌效果</h4>
+      <div id="trade-hint" style="font-size:12px; color:var(--gold-light);"></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <select id="trade-target"></select>
+        <select id="trade-bonus-card"></select>
+        <button class="btn-info" id="btn-exec-trade" onclick="execResolveTrade()">支付並發動額外牌</button>
       </div>
     </div>
 
@@ -565,12 +577,32 @@
 <script>
 // ================= DEFAULT RULES & STATE =================
 const DEFAULT_RULES = {
-  1: { name: '1 號卡', centralLoot: 1, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false, maxKeepRounds: 0 },
-  2: { name: '酒館', centralLoot: 0, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: true, maxKeepRounds: 0 },
-  3: { name: '3 號卡', centralLoot: 2, stealAmount: 0, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false, maxKeepRounds: 0 },
-  4: { name: '4 號卡', centralLoot: 0, stealAmount: 2, stealCond: 'any', condCard: 2, destroyMode: 'none', keepable: false, maxKeepRounds: 0 },
-  5: { name: '5 號卡', centralLoot: 1, stealAmount: 1, stealCond: 'has_card', condCard: 2, destroyMode: 'specific', keepable: false, maxKeepRounds: 0 },
+  1: { name: '1 號卡', centralLoot: 1, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  2: { name: '酒館', centralLoot: 0, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: true, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  3: { name: '3 號卡', centralLoot: 2, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  4: { name: '4 號卡', centralLoot: 0, stealAmount: 2, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  5: { name: '5 號卡', centralLoot: 1, stealAmount: 1, stealCond: 'has_card', condCard: 2, stealMultiplier: 1, destroyMode: 'specific', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
 };
+
+function countCardOnBoard(player, cardNum) {
+  if (!player) return 0;
+  let cnt = 0;
+  player.kept.forEach(k => { if (keptNum(k) === cardNum) cnt++; });
+  player.played.forEach(c => { if (c === cardNum) cnt++; });
+  return cnt;
+}
+
+function calcStealAmount(r, targetPlayer) {
+  const base = r.stealAmount || 0;
+  if (r.stealCond === 'has_card' && targetPlayer) {
+    const x = countCardOnBoard(targetPlayer, r.condCard);
+    if (x > 0) {
+      const mult = r.stealMultiplier || 1;
+      return { amount: base + x * mult, x, mult, bonus: x * mult };
+    }
+  }
+  return { amount: base, x: 0, mult: r.stealMultiplier || 1, bonus: 0 };
+}
 
 let state = {
   started: false,
@@ -737,6 +769,8 @@ function handleHostReceive(conn, msg) {
     hostDoCentral(msg.playerId, msg.amount);
   } else if (msg.type === 'destroy') {
     hostDoDestroy(msg.actorId, msg.targetId, msg.zone, msg.idx);
+  } else if (msg.type === 'trade') {
+    hostDoTrade(msg.actorId, msg.targetId, msg.cost, msg.bonusCard);
   } else if (msg.type === 'endTurn') {
     hostDoEndTurn(msg.playerId);
   } else if (msg.type === 'saveRules') {
@@ -886,6 +920,37 @@ function hostDoSteal(fromId, toId, amount) {
   broadcastState();
 }
 
+function hostDoTrade(actorId, targetId, cost, bonusCard) {
+  if (state.gameOver) return;
+  const actor = state.players.find(x => x.id === actorId);
+  if (!actor || cost <= 0 || actor.tokens < cost) return;
+  actor.tokens -= cost;
+  let targetName = '中央籌碼池';
+  if (targetId === 'central') {
+    state.centralTokens += cost;
+  } else {
+    const recipient = state.players.find(x => x.id === targetId);
+    if (recipient) {
+      recipient.tokens += cost;
+      targetName = recipient.name;
+    } else {
+      state.centralTokens += cost;
+    }
+  }
+  const br = state.rules[bonusCard];
+  addLog(`${actor.name} 交易支付 ${cost} 籌碼給 ${targetName}，額外發動 [${bonusCard}號 ${br ? br.name : ''}] 效果！`, 'gold');
+  if (br && br.centralLoot > 0) {
+    const take = Math.min(br.centralLoot, state.centralTokens);
+    if (take > 0) {
+      state.centralTokens -= take;
+      actor.tokens += take;
+      addLog(`↳ 額外效果自動結算：${actor.name} 從中央拿取了 ${take} 個籌碼`, 'gold');
+      checkGameOver();
+    }
+  }
+  broadcastState();
+}
+
 function hostDoDestroy(actorId, targetId, zone, idx) {
   if (state.gameOver) return;
   const actor = state.players.find(x => x.id === actorId);
@@ -1015,12 +1080,16 @@ function triggerBotTurn() {
       const r = state.rules[cardNum];
       let score = r.centralLoot || 0;
       if (r.keepable) score += 2.5;
-      if (r.stealAmount > 0) {
-        const hasValidTarget = state.players.some(o =>
-          o.id !== bot.id && o.tokens > 0 &&
-          (r.stealCond !== 'has_card' || o.kept.some(k => keptNum(k) === r.condCard) || o.played.includes(r.condCard))
-        );
-        if (hasValidTarget) score += r.stealAmount;
+      if (r.stealAmount > 0 || (r.stealCond === 'has_card')) {
+        let bestSteal = 0;
+        state.players.forEach(o => {
+          if (o.id !== bot.id && o.tokens > 0) {
+            const info = calcStealAmount(r, o);
+            const eff = Math.min(info.amount, o.tokens);
+            if (eff > bestSteal) bestSteal = eff;
+          }
+        });
+        score += bestSteal;
       }
       if (r.destroyMode !== 'none') {
         const hasCardToBreak = state.players.some(o => o.id !== bot.id && (o.kept.length > 0 || o.played.length > 0));
@@ -1044,18 +1113,23 @@ function triggerBotTurn() {
         if (checkGameOver()) { broadcastState(); return; }
       }
     }
-    if (r.stealAmount > 0) {
-      let candidates = state.players.filter(o => o.id !== bot.id && o.tokens > 0);
-      if (r.stealCond === 'has_card') {
-        candidates = candidates.filter(o => o.kept.some(k => keptNum(k) === r.condCard) || o.played.includes(r.condCard));
-      }
+    if (r.stealAmount > 0 || r.stealCond === 'has_card') {
+      const candidates = state.players.filter(o => o.id !== bot.id && o.tokens > 0);
       if (candidates.length > 0) {
-        candidates.sort((a, b) => b.tokens - a.tokens);
+        candidates.sort((a, b) => {
+          const sa = Math.min(calcStealAmount(r, a).amount, a.tokens);
+          const sb = Math.min(calcStealAmount(r, b).amount, b.tokens);
+          return sb - sa;
+        });
         const target = candidates[0];
-        const take = Math.min(r.stealAmount, target.tokens);
-        target.tokens -= take;
-        bot.tokens += take;
-        addLog(`↳ [Bot] 從 ${target.name} 偷取了 ${take} 個籌碼`, 'bot');
+        const info = calcStealAmount(r, target);
+        const take = Math.min(info.amount, target.tokens);
+        if (take > 0) {
+          target.tokens -= take;
+          bot.tokens += take;
+          const bonusNote = info.bonus > 0 ? `（基礎 ${r.stealAmount} + ${info.x}張×${info.mult}倍）` : '';
+          addLog(`↳ [Bot] 從 ${target.name} 偷取了 ${take} 個籌碼${bonusNote}`, 'bot');
+        }
       }
     }
     if (r.destroyMode !== 'none') {
@@ -1107,7 +1181,8 @@ function actionPlayCard(handIndex) {
 
   const needsSteal = r.stealAmount > 0;
   const needsDestroy = r.destroyMode !== 'none';
-  if (!state.gameOver && (needsSteal || needsDestroy)) {
+  const needsTrade = (r.tradeCost || 0) > 0;
+  if (!state.gameOver && (needsSteal || needsDestroy || needsTrade)) {
     const isDynamic = r.stealCond === 'has_card';
     openResolveModal(card, r, isDynamic);
   }
@@ -1181,6 +1256,10 @@ function openRulesModal() {
             <input id="r-condcard-${n}" type="number" min="1" max="5" value="${r.condCard}">
           </div>
           <div class="rule-field">
+            <label>特定牌數量 x 倍率 (加倍設定)</label>
+            <input id="r-mult-${n}" type="number" min="1" max="10" value="${r.stealMultiplier || 1}">
+          </div>
+          <div class="rule-field">
             <label>破壞對方明牌</label>
             <select id="r-destroy-${n}">
               <option value="none" ${r.destroyMode === 'none' ? 'selected' : ''}>關閉</option>
@@ -1191,6 +1270,25 @@ function openRulesModal() {
           <div class="rule-field">
             <label>保留/發動上限輪數 (0=無限制)</label>
             <input id="r-maxkeep-${n}" type="number" min="0" max="20" value="${r.maxKeepRounds || 0}">
+          </div>
+          <div class="rule-field">
+            <label>交易支付籌碼 (0=關閉)</label>
+            <input id="r-tradecost-${n}" type="number" min="0" max="20" value="${r.tradeCost || 0}">
+          </div>
+          <div class="rule-field">
+            <label>交易對象預設</label>
+            <select id="r-tradetarget-${n}">
+              <option value="any" ${(r.tradeTarget || 'any') === 'any' ? 'selected' : ''}>任意玩家或中央</option>
+              <option value="central" ${r.tradeTarget === 'central' ? 'selected' : ''}>僅限中央籌碼區</option>
+              <option value="player" ${r.tradeTarget === 'player' ? 'selected' : ''}>僅限其他玩家</option>
+            </select>
+          </div>
+          <div class="rule-field">
+            <label>交易額外發動牌 (0=出牌時選)</label>
+            <select id="r-tradecard-${n}">
+              <option value="0" ${!(r.tradeCard) ? 'selected' : ''}>出牌時自選（除本牌）</option>
+              ${[1,2,3,4,5].filter(x => x !== n).map(x => `<option value="${x}" ${r.tradeCard === x ? 'selected' : ''}>固定發動 ${x} 號牌</option>`).join('')}
+            </select>
           </div>
         </div>
       </div>`;
@@ -1208,8 +1306,12 @@ function saveRules() {
       stealAmount: Math.max(0, Math.min(5, parseInt(document.getElementById(`r-steal-${n}`).value) || 0)),
       stealCond: document.getElementById(`r-cond-${n}`).value,
       condCard: Math.max(1, Math.min(5, parseInt(document.getElementById(`r-condcard-${n}`).value) || 2)),
+      stealMultiplier: Math.max(1, Math.min(10, parseInt(document.getElementById(`r-mult-${n}`).value) || 1)),
       destroyMode: document.getElementById(`r-destroy-${n}`).value,
-      maxKeepRounds: Math.max(0, Math.min(20, parseInt(document.getElementById(`r-maxkeep-${n}`).value) || 0))
+      maxKeepRounds: Math.max(0, Math.min(20, parseInt(document.getElementById(`r-maxkeep-${n}`).value) || 0)),
+      tradeCost: Math.max(0, Math.min(20, parseInt(document.getElementById(`r-tradecost-${n}`).value) || 0)),
+      tradeTarget: document.getElementById(`r-tradetarget-${n}`).value,
+      tradeCard: parseInt(document.getElementById(`r-tradecard-${n}`).value) || 0
     };
   }
   sendToHost({ type: 'saveRules', rules: next });
@@ -1239,13 +1341,42 @@ function openResolveModal(cardNum, r, isFullFallback) {
   secSteal.style.display = showSteal ? 'flex' : 'none';
   if (showSteal) {
     const others = state.players.filter(p => p.id !== myId);
-    document.getElementById('steal-target').innerHTML = others.map(p =>
-      `<option value="${p.id}">${p.name}（${p.tokens} 籌碼）</option>`
-    ).join('');
-    document.getElementById('steal-amount').value = r.stealAmount || 1;
+    document.getElementById('steal-target').innerHTML = others.map(p => {
+      const cnt = r.stealCond === 'has_card' ? countCardOnBoard(p, r.condCard) : 0;
+      const cardTag = r.stealCond === 'has_card' ? ` · 場上${cnt}張${r.condCard}號` : '';
+      return `<option value="${p.id}">${p.name}（${p.tokens} 籌碼${cardTag}）</option>`;
+    }).join('');
     document.getElementById('sec-steal-title').textContent = r.stealCond === 'has_card'
-      ? `從指定玩家身上奪取籌碼（條件：場上有 ${r.condCard} 號牌）`
+      ? `從指定玩家身上奪取籌碼（IF 場上有 ${r.condCard} 號牌 → +x×${r.stealMultiplier || 1}）`
       : '從指定玩家身上奪取籌碼';
+    updateStealCalcHint();
+  }
+
+  const secTrade = document.getElementById('sec-trade');
+  const showTrade = (r.tradeCost || 0) > 0;
+  secTrade.style.display = showTrade ? 'flex' : 'none';
+  if (showTrade) {
+    const me = state.players.find(p => p.id === myId);
+    const others = state.players.filter(p => p.id !== myId);
+    const opts = [];
+    if (r.tradeTarget !== 'player') {
+      opts.push(`<option value="central">中央籌碼區（目前 ${state.centralTokens} 籌碼）</option>`);
+    }
+    if (r.tradeTarget !== 'central') {
+      others.forEach(p => opts.push(`<option value="${p.id}">${p.name}（${p.tokens} 籌碼）</option>`));
+    }
+    document.getElementById('trade-target').innerHTML = opts.join('');
+    const cardSel = document.getElementById('trade-bonus-card');
+    const availableCards = r.tradeCard > 0 && r.tradeCard !== cardNum
+      ? [r.tradeCard]
+      : [1,2,3,4,5].filter(x => x !== cardNum);
+    cardSel.innerHTML = availableCards.map(x => `<option value="${x}">額外發動 [${x}號 ${state.rules[x]?.name || ''}]</option>`).join('');
+    document.getElementById('sec-trade-title').textContent = `交易（反向奪取）：支付 ${r.tradeCost} 籌碼，額外發動另一張牌效果`;
+    const canAfford = me && me.tokens >= r.tradeCost;
+    document.getElementById('trade-hint').textContent = canAfford
+      ? `您目前有 ${me.tokens} 籌碼，可支付 ${r.tradeCost} 籌碼觸發交易。`
+      : `您目前籌碼不足（${me ? me.tokens : 0} / ${r.tradeCost}），無法進行交易。`;
+    document.getElementById('btn-exec-trade').disabled = !canAfford;
   }
 
   const secDestroy = document.getElementById('sec-destroy');
@@ -1267,6 +1398,25 @@ function execResolveCentral(n) {
   sendToHost({ type: 'central', playerId: myId, amount: n });
   resolveCtx.actions.push(`從中央拿取 +${n}`);
   document.getElementById('resolve-summary').textContent = '已執行：' + resolveCtx.actions.join('、');
+}
+
+function updateStealCalcHint() {
+  if (!resolveCtx) return;
+  const r = state.rules[resolveCtx.cardNum];
+  const tid = document.getElementById('steal-target').value;
+  const target = state.players.find(p => p.id === tid);
+  const info = calcStealAmount(r, target);
+  document.getElementById('steal-amount').value = info.amount;
+  const hint = document.getElementById('steal-calc-hint');
+  if (r.stealCond === 'has_card' && target) {
+    if (info.x > 0) {
+      hint.textContent = `計算公式：基礎常數 ${r.stealAmount} + (${info.x} 張 ${r.condCard}號牌 × ${info.mult} 倍) = 奪取 ${info.amount} 籌碼`;
+    } else {
+      hint.textContent = `目標場上沒有 ${r.condCard} 號牌 → 維持基礎常數奪取 ${r.stealAmount} 籌碼`;
+    }
+  } else {
+    hint.textContent = '';
+  }
 }
 
 function execResolveSteal() {
@@ -1300,6 +1450,28 @@ function execResolveDestroy(targetId, zone, idx, cardNum) {
   resolveCtx.actions.push(`破壞 [${cardNum}號牌]`);
   document.getElementById('resolve-summary').textContent = '已執行：' + resolveCtx.actions.join('、');
   setTimeout(refreshDestroyCards, 120);
+}
+
+function execResolveTrade() {
+  if (!resolveCtx) return;
+  const r = state.rules[resolveCtx.cardNum];
+  const cost = r.tradeCost || 0;
+  const targetId = document.getElementById('trade-target').value;
+  const bonusCard = parseInt(document.getElementById('trade-bonus-card').value);
+  if (!cost || !targetId || !bonusCard) return;
+  const targetName = targetId === 'central' ? '中央籌碼區' : (state.players.find(p => p.id === targetId)?.name || '玩家');
+  sendToHost({ type: 'trade', actorId: myId, targetId, cost, bonusCard });
+  resolveCtx.actions.push(`支付 ${cost} 給 ${targetName} 並額外發動 [${bonusCard}號]`);
+  document.getElementById('resolve-summary').textContent = '已執行：' + resolveCtx.actions.join('、');
+  document.getElementById('btn-exec-trade').disabled = true;
+
+  // Chain the bonus card's interactive modal effects if it has any
+  const br = state.rules[bonusCard];
+  if (br && (br.stealAmount > 0 || br.stealCond === 'has_card' || br.destroyMode !== 'none')) {
+    setTimeout(() => {
+      openResolveModal(bonusCard, br, br.stealCond === 'has_card');
+    }, 150);
+  }
 }
 
 function finishResolve() {
@@ -1448,8 +1620,11 @@ function render() {
       const r = state.rules[c];
       const tags = [];
       if (r.centralLoot > 0) tags.push(`中央+${r.centralLoot}`);
-      if (r.stealAmount > 0) tags.push(`偷${r.stealAmount}`);
+      if (r.stealAmount > 0 || r.stealCond === 'has_card') {
+        tags.push(r.stealCond === 'has_card' ? `偷${r.stealAmount}+x×${r.stealMultiplier || 1}` : `偷${r.stealAmount}`);
+      }
       if (r.destroyMode !== 'none') tags.push('破壞');
+      if ((r.tradeCost || 0) > 0) tags.push(`交易-${r.tradeCost}`);
       if (r.keepable) tags.push(r.maxKeepRounds > 0 ? `保留(${r.maxKeepRounds}輪)` : '可保留');
       return `<button class="game-card hand-btn ${r.keepable ? 'keep-tag' : ''}" ${myTurn ? '' : 'disabled'} onclick="actionPlayCard(${idx})">
         <span class="c-num">${c}</span>
