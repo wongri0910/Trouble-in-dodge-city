@@ -385,7 +385,7 @@
 <!-- LOBBY -->
 <div id="lobby">
   <h2>建立或加入測試房間</h2>
-  <p>使用 <b>PeerJS P2P 免設定連線</b>（無需 Firebase 或金鑰），或直接開啟單機／Bot 測試模式。預設為 25 張牌組（1–5 號各 5 張）、開局每人 3 張隱藏手牌、中央籌碼池 = 人數 × 10。<b>當中央籌碼歸 0 時遊戲結束，由籌碼最多者獲勝。</b></p>
+  <p>使用 <b>PeerJS P2P 免設定連線</b>（無需 Firebase 或金鑰），或直接開啟單機／Bot 測試模式。預設為 40 張牌組（1–5 號各 8 張）、開局每人 3 張隱藏手牌、中央籌碼池 = 人數 × 10。<b>當中央籌碼歸 0 時遊戲結束，由籌碼最多者獲勝。</b></p>
   <div class="lobby-row">
     <input id="input-name" type="text" placeholder="輸入你的暱稱（例：警長）" value="玩家1">
   </div>
@@ -577,11 +577,11 @@
 <script>
 // ================= DEFAULT RULES & STATE =================
 const DEFAULT_RULES = {
-  1: { name: '1 號卡', centralLoot: 1, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
-  2: { name: '酒館', centralLoot: 0, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: true, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
-  3: { name: '3 號卡', centralLoot: 2, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
-  4: { name: '4 號卡', centralLoot: 0, stealAmount: 2, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
-  5: { name: '5 號卡', centralLoot: 1, stealAmount: 1, stealCond: 'has_card', condCard: 2, stealMultiplier: 1, destroyMode: 'specific', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  1: { name: '歹徒 (Outlaw)', centralLoot: 0, stealAmount: 1, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  2: { name: '酒館 (Saloon)', centralLoot: 0, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: true, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  3: { name: '商人 (Merchant)', centralLoot: 3, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  4: { name: '警長 (Sheriff)', centralLoot: 4, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  5: { name: '市長 (Mayor)', centralLoot: 5, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
 };
 
 function countCardOnBoard(player, cardNum) {
@@ -791,7 +791,7 @@ function addLog(text, cls = '') {
 function buildDeck() {
   const d = [];
   for (let n = 1; n <= 5; n++) {
-    for (let k = 0; k < 5; k++) d.push(n);
+    for (let k = 0; k < 8; k++) d.push(n);
   }
   return shuffle(d);
 }
