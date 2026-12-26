@@ -250,6 +250,22 @@
     margin-top: 3px;
     line-height: 1.2;
   }
+  .game-card.hand-btn.selected {
+    transform: translateY(-8px) scale(1.04);
+    border-color: #ffcc4d;
+    box-shadow: 0 0 16px rgba(255, 204, 77, 0.85);
+    background: #fff9e6;
+  }
+  .game-card.hand-btn.selected::after {
+    content: '再點一次出牌';
+    font-size: 9px;
+    background: var(--gold);
+    color: #1e1612;
+    padding: 1px 5px;
+    border-radius: 4px;
+    margin-top: 4px;
+    font-weight: 800;
+  }
 
   /* My Hand Panel */
   .hand-panel {
@@ -577,11 +593,11 @@
 <script>
 // ================= DEFAULT RULES & STATE =================
 const DEFAULT_RULES = {
-  1: { name: '歹徒 (Outlaw)', centralLoot: 0, stealAmount: 1, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
-  2: { name: '酒館 (Saloon)', centralLoot: 0, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: true, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
-  3: { name: '商人 (Merchant)', centralLoot: 3, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
-  4: { name: '警長 (Sheriff)', centralLoot: 4, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
-  5: { name: '市長 (Mayor)', centralLoot: 5, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0 },
+  1: { name: '歹徒 (Outlaw)', centralLoot: 0, stealAmount: 1, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0, taxMode: 'none', taxAmount: 1, taxCard: 2, destroyDiceThreshold: 0 },
+  2: { name: '酒館 (Saloon)', centralLoot: 0, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: true, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0, taxMode: 'none', taxAmount: 1, taxCard: 2, destroyDiceThreshold: 0 },
+  3: { name: '商人 (Merchant)', centralLoot: 3, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0, taxMode: 'none', taxAmount: 1, taxCard: 2, destroyDiceThreshold: 0 },
+  4: { name: '警長 (Sheriff)', centralLoot: 4, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0, taxMode: 'none', taxAmount: 1, taxCard: 2, destroyDiceThreshold: 0 },
+  5: { name: '市長 (Mayor)', centralLoot: 5, stealAmount: 0, stealCond: 'any', condCard: 2, stealMultiplier: 1, destroyMode: 'none', keepable: false, maxKeepRounds: 0, tradeCost: 0, tradeTarget: 'any', tradeCard: 0, taxMode: 'none', taxAmount: 1, taxCard: 2, destroyDiceThreshold: 0 },
 };
 
 function countCardOnBoard(player, cardNum) {
@@ -628,6 +644,38 @@ let conns = [];
 let hostConn = null;
 let resolveCtx = null;
 let lastGameOverShown = false;
+let selectedHandIndex = null;
+
+const PEER_CONFIG = {
+  config: {
+    iceServers: [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' },
+      { urls: 'stun:stun.relay.metered.ca:80' },
+      {
+        urls: 'turn:global.relay.metered.ca:80',
+        username: '57175c96cca72bc8445b254f',
+        credential: 'VDQraAk5YIpk3M3p'
+      },
+      {
+        urls: 'turn:global.relay.metered.ca:80?transport=tcp',
+        username: '57175c96cca72bc8445b254f',
+        credential: 'VDQraAk5YIpk3M3p'
+      },
+      {
+        urls: 'turn:global.relay.metered.ca:443',
+        username: '57175c96cca72bc8445b254f',
+        credential: 'VDQraAk5YIpk3M3p'
+      },
+      {
+        urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+        username: '57175c96cca72bc8445b254f',
+        credential: 'VDQraAk5YIpk3M3p'
+      }
+    ]
+  }
+};
 
 function keptNum(item) {
   return typeof item === 'object' && item !== null ? item.num : item;
@@ -683,7 +731,7 @@ function createHostRoom() {
   isHost = true;
   isOffline = false;
   setLobbyStatus('正在建立房間 ' + code + '...');
-  peer = new Peer('dodge-' + code);
+  peer = new Peer('dodge-' + code, PEER_CONFIG);
   peer.on('open', () => {
     state.players = [{
       id: myId, name, isBot: false, tokens: 0,
@@ -715,7 +763,7 @@ function joinRoom() {
   isHost = false;
   isOffline = false;
   setLobbyStatus('正在連線至 ' + code + '...');
-  peer = new Peer();
+  peer = new Peer(PEER_CONFIG);
   peer.on('open', id => {
     myId = id;
     hostConn = peer.connect('dodge-' + code);
@@ -768,7 +816,7 @@ function handleHostReceive(conn, msg) {
   } else if (msg.type === 'central') {
     hostDoCentral(msg.playerId, msg.amount);
   } else if (msg.type === 'destroy') {
-    hostDoDestroy(msg.actorId, msg.targetId, msg.zone, msg.idx);
+    hostDoDestroy(msg.actorId, msg.targetId, msg.zone, msg.idx, msg.diceThreshold || 0);
   } else if (msg.type === 'trade') {
     hostDoTrade(msg.actorId, msg.targetId, msg.cost, msg.bonusCard);
   } else if (msg.type === 'endTurn') {
@@ -951,13 +999,22 @@ function hostDoTrade(actorId, targetId, cost, bonusCard) {
   broadcastState();
 }
 
-function hostDoDestroy(actorId, targetId, zone, idx) {
+function hostDoDestroy(actorId, targetId, zone, idx, diceThreshold = 0) {
   if (state.gameOver) return;
   const actor = state.players.find(x => x.id === actorId);
   const target = state.players.find(x => x.id === targetId);
   if (!actor || !target) return;
   const arr = zone === 'kept' ? target.kept : target.played;
   if (idx < 0 || idx >= arr.length) return;
+  if (diceThreshold > 0) {
+    const roll = Math.floor(Math.random() * 6) + 1;
+    if (roll < diceThreshold) {
+      addLog(`🎲 ${actor.name} 嘗試抓捕/破壞 ${target.name} 的牌，擲出 ${roll} 點（需 ${diceThreshold}+），判定失敗！`, 'warn');
+      broadcastState();
+      return;
+    }
+    addLog(`🎲 ${actor.name} 擲出 ${roll} 點（需 ${diceThreshold}+），抓捕/破壞判定成功！`, 'gold');
+  }
   const raw = arr.splice(idx, 1)[0];
   const cardNum = keptNum(raw);
   state.discard.push(cardNum);
@@ -982,6 +1039,28 @@ function hostDoPlayCard(playerId, handIndex) {
       p.tokens += take;
       addLog(`↳ 自動結算：${p.name} 從中央拿取了 ${take} 個籌碼`, 'gold');
       checkGameOver();
+    }
+  }
+  if (r.taxMode && r.taxMode !== 'none' && (r.taxAmount || 0) > 0) {
+    let totalTax = 0;
+    state.players.forEach(o => {
+      if (r.taxMode === 'all') {
+        const pay = Math.min(r.taxAmount, o.tokens);
+        if (pay > 0) { o.tokens -= pay; totalTax += pay; }
+      } else if (r.taxMode === 'per_card') {
+        const cnt = countCardOnBoard(o, r.taxCard || 2);
+        if (cnt > 0) {
+          const pay = Math.min(cnt * r.taxAmount, o.tokens);
+          if (pay > 0) { o.tokens -= pay; totalTax += pay; }
+        }
+      }
+    });
+    if (totalTax > 0) {
+      state.centralTokens += totalTax;
+      const reason = r.taxMode === 'all' ? '全體徵稅' : `依場上 ${r.taxCard || 2} 號牌數量徵稅`;
+      addLog(`↳ 自動結算（${reason}）：共徵收 ${totalTax} 個籌碼至中央籌碼池！`, 'gold');
+    } else {
+      addLog(`↳ 徵稅結算：目前無人需要繳稅`, 'gold');
     }
   }
   broadcastState();
@@ -1175,6 +1254,12 @@ function actionPlayCard(handIndex) {
     alert('本回合出牌次數已用完');
     return;
   }
+  if (selectedHandIndex !== handIndex) {
+    selectedHandIndex = handIndex;
+    render();
+    return;
+  }
+  selectedHandIndex = null;
   const card = me.hand[handIndex];
   const r = state.rules[card];
   sendToHost({ type: 'playCard', playerId: myId, handIndex });
@@ -1189,6 +1274,7 @@ function actionPlayCard(handIndex) {
 }
 
 function actionEndTurn() {
+  selectedHandIndex = null;
   sendToHost({ type: 'endTurn', playerId: myId });
 }
 
@@ -1290,6 +1376,26 @@ function openRulesModal() {
               ${[1,2,3,4,5].filter(x => x !== n).map(x => `<option value="${x}" ${r.tradeCard === x ? 'selected' : ''}>固定發動 ${x} 號牌</option>`).join('')}
             </select>
           </div>
+          <div class="rule-field">
+            <label>徵稅至中央 (鎮長效果)</label>
+            <select id="r-taxmode-${n}">
+              <option value="none" ${(r.taxMode || 'none') === 'none' ? 'selected' : ''}>關閉</option>
+              <option value="all" ${r.taxMode === 'all' ? 'selected' : ''}>向全體玩家徵稅</option>
+              <option value="per_card" ${r.taxMode === 'per_card' ? 'selected' : ''}>依場上特定牌徵稅</option>
+            </select>
+          </div>
+          <div class="rule-field">
+            <label>徵稅金額 (枚/人或張)</label>
+            <input id="r-taxamt-${n}" type="number" min="0" max="10" value="${r.taxAmount || 1}">
+          </div>
+          <div class="rule-field">
+            <label>徵稅目標牌 (1-5)</label>
+            <input id="r-taxcard-${n}" type="number" min="1" max="5" value="${r.taxCard || 2}">
+          </div>
+          <div class="rule-field">
+            <label>抓捕/破壞擲骰門檻 (0=必中, 2-6)</label>
+            <input id="r-dice-${n}" type="number" min="0" max="6" value="${r.destroyDiceThreshold || 0}">
+          </div>
         </div>
       </div>`;
   }
@@ -1311,7 +1417,11 @@ function saveRules() {
       maxKeepRounds: Math.max(0, Math.min(20, parseInt(document.getElementById(`r-maxkeep-${n}`).value) || 0)),
       tradeCost: Math.max(0, Math.min(20, parseInt(document.getElementById(`r-tradecost-${n}`).value) || 0)),
       tradeTarget: document.getElementById(`r-tradetarget-${n}`).value,
-      tradeCard: parseInt(document.getElementById(`r-tradecard-${n}`).value) || 0
+      tradeCard: parseInt(document.getElementById(`r-tradecard-${n}`).value) || 0,
+      taxMode: document.getElementById(`r-taxmode-${n}`).value,
+      taxAmount: Math.max(0, Math.min(10, parseInt(document.getElementById(`r-taxamt-${n}`).value) || 0)),
+      taxCard: Math.max(1, Math.min(5, parseInt(document.getElementById(`r-taxcard-${n}`).value) || 2)),
+      destroyDiceThreshold: Math.max(0, Math.min(6, parseInt(document.getElementById(`r-dice-${n}`).value) || 0))
     };
   }
   sendToHost({ type: 'saveRules', rules: next });
@@ -1446,8 +1556,11 @@ function refreshDestroyCards() {
 }
 
 function execResolveDestroy(targetId, zone, idx, cardNum) {
-  sendToHost({ type: 'destroy', actorId: myId, targetId, zone, idx });
-  resolveCtx.actions.push(`破壞 [${cardNum}號牌]`);
+  const r = resolveCtx ? state.rules[resolveCtx.cardNum] : null;
+  const diceThreshold = r ? (r.destroyDiceThreshold || 0) : 0;
+  sendToHost({ type: 'destroy', actorId: myId, targetId, zone, idx, diceThreshold });
+  const label = diceThreshold > 0 ? `擲骰(${diceThreshold}+)抓捕/破壞 [${cardNum}號牌]` : `破壞 [${cardNum}號牌]`;
+  resolveCtx.actions.push(label);
   document.getElementById('resolve-summary').textContent = '已執行：' + resolveCtx.actions.join('、');
   setTimeout(refreshDestroyCards, 120);
 }
@@ -1623,10 +1736,13 @@ function render() {
       if (r.stealAmount > 0 || r.stealCond === 'has_card') {
         tags.push(r.stealCond === 'has_card' ? `偷${r.stealAmount}+x×${r.stealMultiplier || 1}` : `偷${r.stealAmount}`);
       }
-      if (r.destroyMode !== 'none') tags.push('破壞');
+      if (r.destroyMode !== 'none') tags.push((r.destroyDiceThreshold || 0) > 0 ? `抓捕(${r.destroyDiceThreshold}+)` : '破壞');
+      if (r.taxMode === 'all' && (r.taxAmount || 0) > 0) tags.push(`全體稅${r.taxAmount}`);
+      if (r.taxMode === 'per_card' && (r.taxAmount || 0) > 0) tags.push(`牌稅${r.taxAmount}`);
       if ((r.tradeCost || 0) > 0) tags.push(`交易-${r.tradeCost}`);
       if (r.keepable) tags.push(r.maxKeepRounds > 0 ? `保留(${r.maxKeepRounds}輪)` : '可保留');
-      return `<button class="game-card hand-btn ${r.keepable ? 'keep-tag' : ''}" ${myTurn ? '' : 'disabled'} onclick="actionPlayCard(${idx})">
+      const isSel = myTurn && selectedHandIndex === idx;
+      return `<button class="game-card hand-btn ${r.keepable ? 'keep-tag' : ''} ${isSel ? 'selected' : ''}" ${myTurn ? '' : 'disabled'} onclick="actionPlayCard(${idx})">
         <span class="c-num">${c}</span>
         <span class="c-name">${r.name}</span>
         <span class="c-desc">${tags.join(' · ') || '無效果'}</span>
